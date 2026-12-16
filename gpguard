@@ -41,10 +41,22 @@ cmd_update() {
 	_t=$(mktemp /tmp/gpx-install.XXXXXX) || die "mktemp"
 	curl -fsSL -m 60 "https://raw.githubusercontent.com/$GPG_REPO/${1:-main}/install.sh" -o "$_t" ||
 		{ rm -f "$_t"; die "$(t gp_7)"; }
-	sh "$_t" "${1:-main}"
+	GPX_NO_START=1 sh "$_t" "${1:-main}"
 	_rc=$?
 	rm -f "$_t"
+	[ "$_rc" = 0 ] && hub_refresh
 	return $_rc
+}
+
+# The meeting server runs its own copy (/usr/local/bin/gpx-hub): bring it to the new version too.
+hub_refresh() {
+	is_openwrt && return 0
+	_hb=$(command -v gpx-hub 2>/dev/null) || return 0
+	_new=$(sed -n 's/^HUB_VERSION="\(.*\)"/\1/p' "$GPG_ROOT/hub/gpx-hub")
+	_old=$(sed -n 's/^HUB_VERSION="\(.*\)"/\1/p' "$_hb" 2>/dev/null)
+	[ -n "$_new" ] && [ "$_new" != "$_old" ] || return 0
+	say "$(t gp_hub_upd "$_old" "$_new")"
+	sudo sh "$GPG_ROOT/hub/gpx-hub" --lang "$GPX_LANG_CUR" install || warn "$(t gp_hub_upd_fail)"
 }
 
 cmd_boot() {

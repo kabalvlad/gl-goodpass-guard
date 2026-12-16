@@ -473,6 +473,7 @@ M_hub_txt_1='gpx-hub — сервер-посредник для SSH к роут�
   gpx-hub show ИМЯ             снова показать ответ GPX-OK для роутера
   gpx-hub sshconfig            блоки для ~/.ssh/config другого ПК (ssh gpx-ИМЯ)
   gpx-hub version | help
+  gpx-hub lang [ru|en|zh|es]   показать / сменить язык (запоминается)
   gpx-hub --lang ru|en|zh|es ...   язык сообщений
 
 Как это работает: каждый роутер держит сюда обратный SSH-туннель на своём порту
@@ -495,3 +496,5 @@ M_hub_auto_on='автозапуск sshd после перезагрузки: в
 M_hub_auto_enabled='автозапуск sshd после перезагрузки: был выключен, теперь включён'
 M_hub_auto_fail='ВНИМАНИЕ: не удалось включить автозапуск sshd — после перезагрузки роутеры не подключатся (sudo systemctl enable ssh)'
 M_hub_auto_unknown='systemctl нет: проверьте сами, что sshd запускается при загрузке'
+M_gp_hub_upd='Обновляю gpx-hub этого сервера: %s -> %s (нужен пароль sudo)'
+M_gp_hub_upd_fail='gpx-hub не обновился: sudo sh ~/.local/share/gpx/hub/gpx-hub install'

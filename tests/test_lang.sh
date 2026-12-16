@@ -88,3 +88,54 @@ test_hub_speaks_the_chosen_language() {
 	assert_contains "$(hub --lang en list)" "(empty: add a router)"
 	assert_contains "$(hub --lang ru list)" "(пусто: добавьте роутер)"
 }
+
+test_hub_init_asks_and_remembers_language() {
+	unset GPX_LANG
+	printf 'Port 22\n' >"$HUB_SSHD_MAIN"
+	out=$(printf '1\nhub.example.org\n22\n' | hub init 2>&1)
+	assert_contains "$out" "Язык / Language / 语言 / Idioma"
+	assert_contains "$(cat "$HUB_DIR/hub.conf")" "HUB_LANG=ru"
+	# no flag, English locale: the remembered language wins
+	assert_contains "$(LANG=en_US.UTF-8 hub list)" "(пусто: добавьте роутер)"
+	# re-running init keeps the language and does not ask again
+	out=$(printf 'hub.example.org\n22\n' | hub init 2>&1)
+	assert_not_contains "$out" "Idioma"
+	assert_contains "$(cat "$HUB_DIR/hub.conf")" "HUB_LANG=ru"
+}
+
+test_hub_init_takes_language_from_gpx() {
+	unset GPX_LANG
+	printf 'Port 22\n' >"$HUB_SSHD_MAIN"
+	out=$(printf 'hub.example.org\n22\n' | hub --lang es init 2>&1)
+	assert_not_contains "$out" "Idioma"
+	assert_contains "$(cat "$HUB_DIR/hub.conf")" "HUB_LANG=es"
+}
+
+test_hub_lang_command_and_menu() {
+	unset GPX_LANG
+	hub_seed
+	hub lang zh >/dev/null
+	assert_contains "$(cat "$HUB_DIR/hub.conf")" "HUB_LANG=zh"
+	assert_contains "$(cat "$HUB_DIR/hub.conf")" "HUB_HOST=hub.example.org"
+	assert_contains "$(hub list)" "（空：请添加路由器）"
+	printf '7\n2\nq\n' | hub >/dev/null 2>&1
+	assert_contains "$(cat "$HUB_DIR/hub.conf")" "HUB_LANG=en"
+	hub lang xx >/dev/null 2>&1 && fail "bad language accepted"
+	return 0
+}
+
+test_update_refreshes_old_hub_copy() {
+	printf '#!/bin/sh\nHUB_VERSION="0.1.0"\n' >"$SB/bin/gpx-hub"
+	chmod +x "$SB/bin/gpx-hub"
+	out=$(gpg update 2>&1)
+	assert_contains "$out" "Обновляю gpx-hub этого сервера: 0.1.0 ->"
+	grep -q "^sudo sh $REPO/hub/gpx-hub --lang ru install" "$MOCK_LOG" || fail "hub copy not refreshed"
+}
+
+test_update_leaves_current_hub_alone() {
+	sed -n '1,10p' "$REPO/hub/gpx-hub" >"$SB/bin/gpx-hub"
+	chmod +x "$SB/bin/gpx-hub"
+	gpg update >/dev/null 2>&1
+	grep -q "^sudo sh .*gpx-hub.* install" "$MOCK_LOG" && fail "refreshed a current hub"
+	return 0
+}

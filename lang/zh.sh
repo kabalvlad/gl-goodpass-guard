@@ -471,6 +471,7 @@ M_hub_txt_1='gpx-hub —— 用于 SSH 访问 gpx 路由器的中转服务器
   gpx-hub show 名称            再次显示该路由器的 GPX-OK 回复
   gpx-hub sshconfig            用于另一台电脑 ~/.ssh/config 的配置块（ssh gpx-名称）
   gpx-hub version | help
+  gpx-hub lang [ru|en|zh|es]   显示 / 更改语言（会被记住）
   gpx-hub --lang ru|en|zh|es ...   消息语言
 
 工作原理：每台路由器都在自己的端口上保持一条到这里的反向 SSH 隧道
@@ -493,3 +494,5 @@ M_hub_auto_on='重启后 sshd 自动启动：已开启（%s）—— 路由器�
 M_hub_auto_enabled='重启后 sshd 自动启动：原来关闭，现已开启'
 M_hub_auto_fail='警告：无法开启 sshd 自动启动 —— 重启后路由器将无法连接（sudo systemctl enable ssh）'
 M_hub_auto_unknown='没有 systemctl：请自行确认 sshd 会在开机时启动'
+M_gp_hub_upd='正在更新本服务器的 gpx-hub：%s -> %s（需要 sudo 密码）'
+M_gp_hub_upd_fail='gpx-hub 未更新：sudo sh ~/.local/share/gpx/hub/gpx-hub install'

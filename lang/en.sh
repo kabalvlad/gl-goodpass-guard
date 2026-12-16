@@ -471,6 +471,7 @@ M_hub_txt_1='gpx-hub — meeting server for SSH to gpx routers
   gpx-hub show NAME            show the GPX-OK answer for a router again
   gpx-hub sshconfig            blocks for ~/.ssh/config of another PC (ssh gpx-NAME)
   gpx-hub version | help
+  gpx-hub lang [ru|en|zh|es]   show / change the language (remembered)
   gpx-hub --lang ru|en|zh|es ...   language of the messages
 
 How it works: every router keeps a reverse SSH tunnel here on its own port
@@ -493,3 +494,5 @@ M_hub_auto_on='sshd autostart after reboot: on (%s) — routers reconnect by the
 M_hub_auto_enabled='sshd autostart after reboot: was off, now on'
 M_hub_auto_fail='WARNING: could not turn sshd autostart on — after a reboot routers will not connect (sudo systemctl enable ssh)'
 M_hub_auto_unknown='no systemctl: check yourself that sshd starts at boot'
+M_gp_hub_upd='Updating the gpx-hub of this server: %s -> %s (sudo password needed)'
+M_gp_hub_upd_fail='gpx-hub was not updated: sudo sh ~/.local/share/gpx/hub/gpx-hub install'

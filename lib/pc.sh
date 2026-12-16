@@ -363,7 +363,7 @@ pc_setup_vps() {
 		ok "$(t pc_67)"
 	else
 		say "$(t pc_68)"
-		ssh -t -p "$_p" "$_u@$_h" "sudo sh -c \"\$(curl -fsSL $GPX_HUB_URL)\" gpx-hub install" || die "$(t pc_69)"
+		ssh -t -p "$_p" "$_u@$_h" "sudo sh -c \"\$(curl -fsSL $GPX_HUB_URL)\" gpx-hub --lang $GPX_LANG_CUR install" || die "$(t pc_69)"
 	fi
 }
 

@@ -471,6 +471,7 @@ M_hub_txt_1='gpx-hub — servidor intermedio para SSH a routers gpx
   gpx-hub show NOMBRE          mostrar otra vez la respuesta GPX-OK de un router
   gpx-hub sshconfig            bloques para ~/.ssh/config de otro PC (ssh gpx-NOMBRE)
   gpx-hub version | help
+  gpx-hub lang [ru|en|zh|es]   mostrar / cambiar el idioma (se recuerda)
   gpx-hub --lang ru|en|zh|es ...   idioma de los mensajes
 
 Cómo funciona: cada router mantiene aquí un túnel SSH inverso en su propio puerto
@@ -493,3 +494,5 @@ M_hub_auto_on='arranque automático de sshd tras reiniciar: activado (%s) — lo
 M_hub_auto_enabled='arranque automático de sshd tras reiniciar: estaba desactivado, ahora activado'
 M_hub_auto_fail='ATENCIÓN: no se pudo activar el arranque automático de sshd — tras reiniciar los routers no se conectarán (sudo systemctl enable ssh)'
 M_hub_auto_unknown='no hay systemctl: compruebe usted que sshd arranca al encender'
+M_gp_hub_upd='Actualizando el gpx-hub de este servidor: %s -> %s (hace falta la contraseña sudo)'
+M_gp_hub_upd_fail='gpx-hub no se actualizó: sudo sh ~/.local/share/gpx/hub/gpx-hub install'
