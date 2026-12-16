@@ -65,8 +65,17 @@ qs_role() {
 qs_link() {
 	_h=$(gcfg_get link.host)
 	if [ -z "$_h" ]; then printf 'не настроен'
-	elif link_running; then st_on "online ($(gcfg_get link.name), порт $(gcfg_get link.rport))"
-	else st_off "не работает ($(gcfg_get link.name))"; fi
+	else
+		_all=0 _up=0
+		for _s in $(link_slots); do
+			_all=$((_all + 1))
+			link_running_to "$(gcfg_get "$_s.host")" && _up=$((_up + 1))
+		done
+		if [ "$_all" -le 1 ] && [ "$_up" = 1 ]; then st_on "online ($(gcfg_get link.name), порт $(gcfg_get link.rport))"
+		elif [ "$_all" -gt 1 ] && [ "$_up" = "$_all" ]; then st_on "online ($(gcfg_get link.name), оба пути)"
+		elif [ "$_up" -gt 0 ]; then st_warn "online ($(gcfg_get link.name), путей $_up из $_all)"
+		else st_off "не работает ($(gcfg_get link.name))"; fi
+	fi
 }
 
 menu_main() {
@@ -197,14 +206,14 @@ menu_link_request() {
 	read -r _n || _n=""
 	[ -n "$_n" ] || _n=$_dn
 	_dh=$(gcfg_get link.host)
-	printf 'Адрес сервера gpx-hub (IP или имя[:порт ssh]) [%s]: ' "$_dh"
+	printf 'Адрес сервера gpx-hub (IP или имя[:порт ssh]; при двух путях — любой из них) [%s]: ' "$_dh"
 	read -r _h || _h=""
 	[ -n "$_h" ] || _h=$_dh
 	ui_do link_join_request "$_n" "$_h"
 }
 
 menu_link_answer() {
-	say "Вставьте строку, которую выдал сервер (начинается с GPX-OK):"
+	say "Вставьте строку, которую выдал компьютер или сервер (начинается с GPX-OK; если путей два — строка длинная, вставьте её целиком):"
 	read -r _a || _a=""
 	ui_do link_join_answer "$_a"
 }

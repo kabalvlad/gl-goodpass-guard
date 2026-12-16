@@ -4,17 +4,20 @@
 START=99
 USE_PROCD=1
 
+# one instance per configured server: section "link" and optional "link2"
 start_service() {
 	[ "$(uci -q get gpguard.link.enabled)" = 1 ] || return 0
-	host=$(uci -q get gpguard.link.host) || return 0
-	rport=$(uci -q get gpguard.link.rport) || return 0
-	port=$(uci -q get gpguard.link.port)
-	user=$(uci -q get gpguard.link.user)
 	dbclient=$(command -v dbclient) || return 1
-	procd_open_instance
-	procd_set_param command "$dbclient" -N -T -y -K 30 -i /etc/gpguard/id_dropbear \
-		-p "${port:-22}" -R "$rport:127.0.0.1:22" "${user:-rtunnel}@$host"
-	procd_set_param respawn 3600 15 0
-	procd_set_param stderr 1
-	procd_close_instance
+	for sec in link link2; do
+		host=$(uci -q get "gpguard.$sec.host") || continue
+		rport=$(uci -q get "gpguard.$sec.rport") || continue
+		port=$(uci -q get "gpguard.$sec.port")
+		user=$(uci -q get "gpguard.$sec.user")
+		procd_open_instance "$sec"
+		procd_set_param command "$dbclient" -N -T -y -K 30 -i /etc/gpguard/id_dropbear \
+			-p "${port:-22}" -R "$rport:127.0.0.1:22" "${user:-rtunnel}@$host"
+		procd_set_param respawn 3600 15 0
+		procd_set_param stderr 1
+		procd_close_instance
+	done
 }

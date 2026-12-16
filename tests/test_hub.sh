@@ -99,3 +99,11 @@ test_hub_shows_unnamed_live_tunnel() {
 	hub import router2 2230 >/dev/null
 	assert_not_contains "$(hub list --raw)" "port-2230"
 }
+
+test_hub_show_repeats_answer() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	assert_contains "$(hub show tbilisi)" "GPX-OK v1 tbilisi hub.example.org 22 rtunnel 2223"
+	hub show nobody >/dev/null 2>&1 && fail "unknown router shown"
+	return 0
+}

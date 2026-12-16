@@ -82,6 +82,11 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guar
 |---|---|---|
 | **本机电脑** | 电脑有公网 IP，或运营商路由器已将端口转发到这台电脑 | 电脑：`gpx` → 5 → 2 |
 | **VPS** | 电脑没有公网 IP | 电脑：`gpx` → 5 → 1（gpx 会自动安装到 VPS 上） |
+| **两者都用** | 需要备用路径：电脑关机或端口转发失效时，通过 VPS 访问 | 电脑：`gpx` → 5 → 3 |
+
+**公网 IP 属于家里的路由器，而不是电脑。** 要让数据包到达电脑，家用路由器需要两项设置：为电脑固定地址（按 MAC 做 DHCP 保留），并把外部端口（例如 2222，TCP）转发到这个地址。`gpx` → 5 → 4 会显示你所在网络的电脑 IP、MAC 和路由器地址。在自己的内网里无法检测端口转发；如果同时配置了 VPS，菜单项 3 会从外部检测端口。如果运营商使用 CGNAT（非公网 IP），端口转发无效，请使用 VPS。
+
+在“两者都用”模式下，路由器同时保持两条隧道。`GPX-JOIN` 只需粘贴一次，`GPX-OK` 回复以一行的形式同时包含两个服务器。gpx 会自动选择可用路径；`~/.ssh/config` 中会有 `gpx-名称` 和备用的 `gpx-名称-vps`。
 
 服务器上会创建用户 `rtunnel`：没有密码和 shell，只能建立隧道，每台路由器使用独立端口。需要 Linux 和 OpenSSH 8.2 以上版本。
 
@@ -112,7 +117,7 @@ gpx | gpx device [router|pc|server] | help | version | update [版本]
 
 ## 安全
 
-- 安装程序通过 HTTPS 从 GitHub 下载代码并运行，没有签名。若要在所有设备上使用同一版本，请指定标签：`sh -c "$(curl -fsSL .../install.sh)" - v0.4.1`。
+- 安装程序通过 HTTPS 从 GitHub 下载代码并运行，没有签名。若要在所有设备上使用同一版本，请指定标签：`sh -c "$(curl -fsSL .../install.sh)" - v0.5.0`。
 - 服务器上每台路由器都有独立的密钥和端口（`restrict,port-forwarding,permitlisten="端口"`），无法占用其他路由器的端口。`rtunnel` 没有 shell 和密码。
 - 路由器在首次连接时接受服务器的主机密钥，与 `ssh` 首次登录相同。请在确认地址确实是你的服务器时进行首次连接。
 - 路由器密钥 `/etc/gpguard/id_dropbear` 会包含在路由器的配置备份中。如果备份泄露：执行 `gpx-hub remove 名称`，然后重新连接路由器。

@@ -82,6 +82,11 @@ Both the router and the computer connect to the server **themselves** (outgoing 
 |---|---|---|
 | **This computer** | it has a public IP, or the provider's router forwards a port to it | computer: `gpx` → 5 → 2 |
 | **VPS** | the computer has no public IP | computer: `gpx` → 5 → 1 (gpx installs itself on the VPS) |
+| **Both** | you want a backup path: if the PC is off or the port forward breaks, access goes through the VPS | computer: `gpx` → 5 → 3 |
+
+**The public IP belongs to your home router, not to the computer.** For packets to reach the PC, the home router needs two settings: a fixed address for the PC (DHCP reservation by MAC) and a port forward of the external port (e.g. 2222, TCP) to that address. `gpx` → 5 → 4 shows the IP, MAC and router address of your network. A port forward cannot be tested from inside your own network; if a VPS is set up too, item 3 tests the port from outside. Behind provider CGNAT a port forward does not help: use a VPS.
+
+In "both" mode the router keeps two tunnels. `GPX-JOIN` is pasted once, and the `GPX-OK` answer comes as one line for both servers. gpx picks the working path itself; `~/.ssh/config` gets `gpx-NAME` and a backup `gpx-NAME-vps`.
 
 The server gets a user `rtunnel`: no password, no shell, tunnels only, one port per router. Needs Linux with OpenSSH 8.2+.
 
@@ -112,7 +117,7 @@ Anything that changes protection, role or access first says what will change and
 
 ## Security
 
-- The installer downloads code from GitHub over HTTPS and runs it. There is no signature. Pin a tag to get the same version everywhere: `sh -c "$(curl -fsSL .../install.sh)" - v0.4.1`.
+- The installer downloads code from GitHub over HTTPS and runs it. There is no signature. Pin a tag to get the same version everywhere: `sh -c "$(curl -fsSL .../install.sh)" - v0.5.0`.
 - On the server every router has its own key and port (`restrict,port-forwarding,permitlisten="PORT"`), so it cannot take another router's port. `rtunnel` has no shell and no password.
 - The router accepts the server's host key on first connection, like `ssh` does. Connect the first time when you are sure the address is your server.
 - The router key `/etc/gpguard/id_dropbear` ends up in router settings backups. If a backup leaks: `gpx-hub remove NAME` and connect the router again.

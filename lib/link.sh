@@ -6,6 +6,7 @@ LINK_KEY=${LINK_KEY:-$GPG_ROOT/id_dropbear}
 LINK_INIT="$INITD/gpguard-link"
 DROPBEAR_AUTH=${DROPBEAR_AUTH:-/etc/dropbear/authorized_keys}
 LINK_LOCAL_BASE=10000 # "gpguard link ssh P" uses local port P+10000
+LINK_SECS="link link2" # up to two meeting servers (e.g. the user PC and a VPS), one tunnel each
 
 link_pubkey() { dropbearkey -y -f "$LINK_KEY" 2>/dev/null | grep -E '^(ssh-|ecdsa-)'; }
 
@@ -70,28 +71,66 @@ link_join_request() { # NAME HOST[:PORT]
 	say "Сервер выдаст ответ GPX-OK ... — вставьте его здесь (меню 4 -> шаг 2 или: gpx link answer 'GPX-OK ...')."
 }
 
-# Step 2: GPX-OK v1 NAME HOST PORT USER RPORT
+# Step 2: one or two answers on one line (two when the PC registered the router on
+# both its own hub and the VPS): GPX-OK v1 NAME HOST PORT USER RPORT [GPX-OK v1 ...]
 link_join_answer() {
 	set -f
 	# shellcheck disable=SC2086 # split the pasted line into fields on purpose
 	set -- $1
 	set +f
-	[ "$1" = GPX-OK ] && [ "$2" = v1 ] && [ $# -ge 7 ] || die "это не ответ сервера (нужна строка: GPX-OK v1 ...)"
-	valid_name "$3" || die "в ответе неверное имя"
-	valid_port "$5" && valid_port "$7" || die "в ответе неверный порт"
-	valid_name "$6" || die "в ответе неверный пользователь"
+	_plan="" _cnt=0
+	while [ $# -gt 0 ]; do
+		[ "$1" = GPX-OK ] && [ "${2:-}" = v1 ] && [ $# -ge 7 ] || die "это не ответ сервера (нужна строка: GPX-OK v1 ...)"
+		valid_name "$3" || die "в ответе неверное имя"
+		safe_hostname "$4" || die "в ответе неверный адрес сервера"
+		valid_port "$5" && valid_port "$7" || die "в ответе неверный порт"
+		valid_name "$6" || die "в ответе неверный пользователь"
+		_cnt=$((_cnt + 1))
+		[ "$_cnt" -le 2 ] || die "больше двух серверов не поддерживается"
+		_plan="$_plan$3 $4 $5 $6 $7
+"
+		shift 7
+	done
 	_mine=$(gcfg_get link.name)
-	[ -z "$_mine" ] || [ "$_mine" = "$3" ] || warn "ответ для '$3', а этот роутер назван '$_mine'"
+	_new=$(printf '%s' "$_plan" | awk 'NR==1{print $1}')
+	[ -z "$_mine" ] || [ "$_mine" = "$_new" ] || warn "ответ для '$_new', а этот роутер назван '$_mine'"
 	need_root
-	say "Будет: постоянный туннель к $4:$5 (пользователь $6), на сервере этот роутер = '$3', порт $7."
+	printf '%s' "$_plan" | while read -r _n _h _p _u _r; do
+		say "Будет: постоянный туннель к $_h:$_p (пользователь $_u), там этот роутер = '$_n', порт $_r."
+	done
 	confirm "Сохранить и включить?" || return 1
-	gcfg_set "link.name=$3"
-	gcfg_set "link.host=$4"
-	gcfg_set "link.port=$5"
-	gcfg_set "link.user=$6"
-	gcfg_set "link.rport=$7"
+	_first=1
+	printf '%s' "$_plan" | {
+		while read -r _n _h _p _u _r; do
+			# _slot, not _sec: gcfg_set uses _sec itself
+			if [ "$_cnt" = 2 ]; then
+				if [ "$_first" = 1 ]; then _slot="link"; else _slot="link2"; fi
+			else
+				_slot=$(link_slot_for "$_h")
+			fi
+			_first=0
+			gcfg_set "$_slot.host=$_h"
+			gcfg_set "$_slot.port=$_p"
+			gcfg_set "$_slot.user=$_u"
+			gcfg_set "$_slot.rport=$_r"
+			gcfg_set "link.name=$_n"
+		done
+	}
 	link_start
 }
+
+safe_hostname() { case "$1" in "" | *[!A-Za-z0-9.-]* | -*) return 1 ;; esac; }
+
+# Where to store an answer for HOST: the slot that already has this host,
+# else a free one, else the second slot (the first stays as it was).
+link_slot_for() {
+	for _s in $LINK_SECS; do [ "$(gcfg_get "$_s.host")" = "$1" ] && { echo "$_s"; return; }; done
+	for _s in $LINK_SECS; do [ -z "$(gcfg_get "$_s.rport")" ] && { echo "$_s"; return; }; done
+	echo link2
+}
+
+# configured slots (host and remote port known)
+link_slots() { for _s in $LINK_SECS; do [ -n "$(gcfg_get "$_s.host")" ] && [ -n "$(gcfg_get "$_s.rport")" ] && echo "$_s"; done; }
 
 link_install_init() {
 	cmp -s "$GPG_ROOT/files/gpguard-link.init" "$LINK_INIT" 2>/dev/null && return 0
@@ -129,15 +168,20 @@ link_off() {
 }
 
 link_running() { pgrep -f "dbclient.*-i $LINK_KEY" >/dev/null 2>&1; }
+link_running_to() { pgrep -f "dbclient.*-i $LINK_KEY.*@$1\$" >/dev/null 2>&1; }
 
 link_status() {
 	head1 "SSH-связь (обратный туннель)"
 	_h=$(gcfg_get link.host)
 	if [ -n "$_h" ]; then
 		info "имя на сервере: $(gcfg_get link.name)"
-		info "сервер: $(gcfg_get link.user)@$_h:$(gcfg_get link.port), порт роутера на нём: $(gcfg_get link.rport)"
 		[ "$(gcfg_get link.enabled)" = 1 ] && info "автозапуск: включён" || info "автозапуск: выключен"
-		if link_running; then ok "туннель gpguard работает"; else bad "туннель gpguard не запущен"; fi
+		for _s in $LINK_SECS; do
+			_h=$(gcfg_get "$_s.host")
+			[ -n "$_h" ] || continue
+			info "сервер: $(gcfg_get "$_s.user")@$_h:$(gcfg_get "$_s.port"), порт роутера на нём: $(gcfg_get "$_s.rport")"
+			if link_running_to "$_h"; then ok "туннель к $_h работает"; else bad "туннель к $_h не запущен"; fi
+		done
 	else
 		info "туннель gpguard не настроен"
 	fi

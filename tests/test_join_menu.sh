@@ -70,3 +70,36 @@ test_menu_survives_failing_action() {
 test_menu_eof_exits_cleanly() {
 	printf '1\n' | gpg >/dev/null 2>&1 || fail "menu must exit 0 on end of input"
 }
+
+test_join_answer_two_servers() {
+	: >"$LINK_KEY"
+	gpg -y link answer 'GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223 GPX-OK v1 tbilisi vps.example.org 22 rtunnel 2301' >/dev/null
+	assert_eq "$(uci_get gpguard.link.host)" hub.example.org
+	assert_eq "$(uci_get gpguard.link.rport)" 2223
+	assert_eq "$(uci_get gpguard.link2.host)" vps.example.org
+	assert_eq "$(uci_get gpguard.link2.port)" 22
+	assert_eq "$(uci_get gpguard.link2.rport)" 2301
+}
+
+test_join_answer_adds_second_server_later() {
+	: >"$LINK_KEY"
+	gpg -y link answer 'GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223' >/dev/null
+	gpg -y link answer 'GPX-OK v1 tbilisi vps.example.org 22 rtunnel 2301' >/dev/null
+	assert_eq "$(uci_get gpguard.link.host)" hub.example.org
+	assert_eq "$(uci_get gpguard.link2.host)" vps.example.org
+	# same server again only updates its own slot
+	gpg -y link answer 'GPX-OK v1 tbilisi vps.example.org 22 rtunnel 2305' >/dev/null
+	assert_eq "$(uci_get gpguard.link2.rport)" 2305
+	assert_eq "$(uci_get gpguard.link.rport)" 2223
+}
+
+test_join_answer_rejects_three_or_bad_host() {
+	gpg -y link answer 'GPX-OK v1 a h1 22 rtunnel 1 GPX-OK v1 a h2 22 rtunnel 2 GPX-OK v1 a h3 22 rtunnel 3' >/dev/null 2>&1 && fail "three accepted"
+	gpg -y link answer 'GPX-OK v1 a h;x 22 rtunnel 1' >/dev/null 2>&1 && fail "bad host accepted"
+	return 0
+}
+
+test_link_init_runs_one_instance_per_server() {
+	grep -q 'for sec in link link2' "$REPO/files/gpguard-link.init" || fail "no loop over servers"
+	grep -q 'procd_open_instance "$sec"' "$REPO/files/gpguard-link.init" || fail "instances not named"
+}

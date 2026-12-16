@@ -82,6 +82,11 @@ Tanto el router como el ordenador se conectan al servidor **por sí mismos** (co
 |---|---|---|
 | **Este ordenador** | tiene IP pública, o el router del proveedor le redirige un puerto | ordenador: `gpx` → 5 → 2 |
 | **VPS** | el ordenador no tiene IP pública | ordenador: `gpx` → 5 → 1 (gpx se instala solo en el VPS) |
+| **Ambos** | quieres un camino de reserva: si el PC está apagado o falla la redirección, el acceso va por el VPS | ordenador: `gpx` → 5 → 3 |
+
+**La IP pública pertenece al router de casa, no al ordenador.** Para que los paquetes lleguen al PC, el router de casa necesita dos ajustes: una dirección fija para el PC (reserva DHCP por MAC) y una redirección del puerto externo (p. ej. 2222, TCP) a esa dirección. `gpx` → 5 → 4 muestra la IP, la MAC y la dirección del router de tu red. La redirección no se puede comprobar desde dentro de tu propia red; si también hay un VPS, la opción 3 comprueba el puerto desde fuera. Con CGNAT del proveedor la redirección no sirve: usa un VPS.
+
+En el modo «ambos» el router mantiene dos túneles. `GPX-JOIN` se pega una sola vez y la respuesta `GPX-OK` llega en una línea para los dos servidores. gpx elige solo el camino que funciona; `~/.ssh/config` recibe `gpx-NOMBRE` y uno de reserva `gpx-NOMBRE-vps`.
 
 En el servidor se crea el usuario `rtunnel`: sin contraseña ni shell, solo túneles, un puerto por router. Requiere Linux con OpenSSH 8.2+.
 
@@ -112,7 +117,7 @@ Todo lo que cambia la protección, el rol o el acceso primero indica qué va a c
 
 ## Seguridad
 
-- El instalador descarga el código de GitHub por HTTPS y lo ejecuta. No hay firma. Fija una etiqueta para tener la misma versión en todas partes: `sh -c "$(curl -fsSL .../install.sh)" - v0.4.1`.
+- El instalador descarga el código de GitHub por HTTPS y lo ejecuta. No hay firma. Fija una etiqueta para tener la misma versión en todas partes: `sh -c "$(curl -fsSL .../install.sh)" - v0.5.0`.
 - En el servidor cada router tiene su propia clave y su propio puerto (`restrict,port-forwarding,permitlisten="PUERTO"`), así que no puede ocupar el puerto de otro. `rtunnel` no tiene shell ni contraseña.
 - El router acepta la clave del servidor en la primera conexión, igual que `ssh`. Conéctate la primera vez cuando estés seguro de que la dirección es tu servidor.
 - La clave del router `/etc/gpguard/id_dropbear` acaba en las copias de seguridad de su configuración. Si una copia se filtra: `gpx-hub remove NOMBRE` y vuelve a conectar el router.

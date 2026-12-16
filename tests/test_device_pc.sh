@@ -173,3 +173,90 @@ test_pc_remote_command_goes_after_host() {
 	done
 	grep -q "root@127.0.0.1 umask 077;.*AAAApc" "$MOCK_LOG" || fail "key not sent"
 }
+
+# both hubs: this PC (real gpx-hub in the sandbox) + a VPS (ssh mocked)
+pc_mode_both() {
+	pc_mode_self
+	printf 'HUB_MODE=both\nSELF_HOST=hub.example.org\nSELF_SSH_PORT=2222\nVPS_HOST=vps.example.org\nVPS_SSH_PORT=22\nVPS_ADMIN=me\n' >"$HOME/.config/gpx/pc.conf"
+}
+vps_says() { # ARGS... ; stdin = output of "ssh ... me@vps.example.org ARGS"
+	cat >"$MOCK_OUT/$(mock_key ssh -o ConnectTimeout=10 -p 22 me@vps.example.org "$@")"
+}
+
+test_pc_old_config_is_migrated() {
+	pc_mode_self
+	gpg routers >/dev/null
+	assert_contains "$(cat "$HOME/.config/gpx/pc.conf")" "SELF_HOST=hub.example.org"
+	assert_contains "$(cat "$HOME/.config/gpx/pc.conf")" "SELF_SSH_PORT=2222"
+}
+
+test_pc_both_lists_every_path() {
+	pc_mode_both
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	printf 'tbilisi\t2301\tonline\n' | vps_says gpx-hub list --raw
+	out=$(printf 'q\n' | gpg)
+	assert_contains "$out" "этот ПК (белый IP hub.example.org:2222) + VPS me@vps.example.org:22"
+	assert_contains "$out" "через ПК ✗ (порт 2223)"
+	assert_contains "$out" "через VPS ✓ (порт 2301)"
+}
+
+test_pc_both_uses_the_online_path() {
+	pc_mode_both
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	printf 'tbilisi\t2301\tonline\n' | vps_says gpx-hub list --raw
+	echo 'model=mt3000 fw=4.11.1 role=secondary protect=on noupdate=on' \
+		>"$MOCK_OUT/$(mock_key ssh -J me@vps.example.org:22 -o HostKeyAlias=gpx-tbilisi -p 2301 -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 gpx summary)"
+	out=$(gpg routers --full)
+	assert_contains "$out" "✓ VPS"
+	assert_contains "$out" "✓ включена"
+}
+
+test_pc_both_add_router_gives_one_line_for_two_hubs() {
+	pc_mode_both
+	echo "GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223" \
+		>"$MOCK_OUT/$(mock_key sudo gpx-hub-real add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2")"
+	echo "GPX-OK v1 tbilisi vps.example.org 22 rtunnel 2301" |
+		cat >"$MOCK_OUT/$(mock_key ssh -t -o ConnectTimeout=10 -p 22 me@vps.example.org "sudo gpx-hub 'add' 'GPX-JOIN v1 tbilisi ssh-ed25519 $KB2'")"
+	out=$(printf '6\nGPX-JOIN v1 tbilisi ssh-ed25519 %s\n\nq\n' "$KB2" | gpg 2>&1)
+	assert_contains "$out" "GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223 GPX-OK v1 tbilisi vps.example.org 22 rtunnel 2301"
+}
+
+test_pc_both_reuses_existing_registration() {
+	pc_mode_both
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	echo "GPX-OK v1 tbilisi vps.example.org 22 rtunnel 2301" |
+		cat >"$MOCK_OUT/$(mock_key ssh -t -o ConnectTimeout=10 -p 22 me@vps.example.org "sudo gpx-hub 'add' 'GPX-JOIN v1 tbilisi ssh-ed25519 $KB2'")"
+	out=$(printf '6\nGPX-JOIN v1 tbilisi ssh-ed25519 %s\n\nq\n' "$KB2" | gpg 2>&1)
+	assert_contains "$out" "уже есть на этом сервере"
+	assert_contains "$out" "GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223 GPX-OK v1 tbilisi vps.example.org"
+}
+
+test_pc_sshconfig_both_has_backup_alias() {
+	pc_mode_both
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	printf 'tbilisi\t2301\toffline\n' | vps_says gpx-hub list --raw
+	printf '8\n\nq\n' | gpg >/dev/null
+	c=$(cat "$HOME/.ssh/config")
+	assert_contains "$c" "Host gpx-tbilisi
+    HostName 127.0.0.1
+    Port 2223"
+	assert_contains "$c" "Host gpx-tbilisi-vps"
+	assert_contains "$c" "ProxyJump gpx-hub"
+}
+
+test_pc_forward_hint_shows_lan_address() {
+	skip_on_busybox ip
+	pc_mode_self
+	echo '1.1.1.1 via 192.168.0.1 dev wlx0 src 192.168.0.50 uid 1000' >"$MOCK_OUT/$(mock_key ip route get 1.1.1.1)"
+	out=$(printf '5\n4\n\nq\n' | gpg 2>&1)
+	assert_contains "$out" "белый IP принадлежит роутеру провайдера"
+	assert_contains "$out" "внешний порт 2222, протокол TCP  ->  192.168.0.50, внутренний порт 2222"
+	assert_contains "$out" "http://192.168.0.1"
+}
+
+test_pc_check_tests_forward_from_vps() {
+	pc_mode_both
+	echo 1 >"$MOCK_OUT/$(mock_key ssh -o BatchMode=yes -o ConnectTimeout=8 -p 22 me@vps.example.org nc -z -w 5 hub.example.org 2222).rc"
+	out=$(gpg net-check 2>&1)
+	assert_contains "$out" "снаружи (с VPS) порт hub.example.org:2222 закрыт"
+}
