@@ -469,6 +469,7 @@ M_hub_txt_1='gpx-hub — meeting server for SSH to gpx routers
   gpx-hub import NAME PORT     add a router set up by hand to the list
   gpx-hub show NAME            show the GPX-OK answer for a router again
   gpx-hub sshconfig            blocks for ~/.ssh/config of another PC (ssh gpx-NAME)
+  gpx-hub sshconfig local      ~/.ssh/config of this server: ssh NAME
   gpx-hub version | help
   gpx-hub lang [ru|en|zh|es]   show / change the language (remembered)
   gpx-hub --lang ru|en|zh|es ...   language of the messages
@@ -500,3 +501,4 @@ M_ln_step2='step 2 not done: paste the GPX-OK answer (menu 4 -> 2). On the serve
 M_hub_port_range='SSH port %s is not allowed: ports %s-%s are given to routers for their tunnels. Usually 22 is right.'
 M_hub_port_warn='WARNING: sshd on this server listens on port(s) %s, not %s.'
 M_hub_port_keep='That is right only if the provider router forwards this external port to the local sshd (PC at home behind NAT). Not on a VPS. Keep it?'
+M_hub_sshcfg='on this server: ssh ROUTER_NAME (written to %s)'

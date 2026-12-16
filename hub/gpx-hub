@@ -4,7 +4,7 @@
 # Install (one line, as a sudo user):
 #   sudo sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub)" gpx-hub install
 
-HUB_VERSION="0.6.4"
+HUB_VERSION="0.6.5"
 HUB_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub"
 HUB_LANG_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/lang"
 HUB_LANG_INST=${HUB_LANG_INST:-/usr/local/share/gpx-hub/lang}
@@ -215,6 +215,7 @@ hub_add() {
 	say ""
 	say "GPX-OK v1 $_n $HUB_HOST $HUB_SSH_PORT $HUB_USER $_p"
 	say ""
+	hub_user_sshconfig
 	say "$(t hub_17 "$_n")"
 }
 
@@ -235,6 +236,7 @@ hub_import() {
 	mkdir -p "$HUB_DIR"
 	printf '%s\t%s\t%s\n' "$1" "$2" "import" >>"$HUB_NODES"
 	say "$(t hub_22 "$1" "$2")"
+	hub_user_sshconfig
 }
 
 hub_remove() {
@@ -246,6 +248,7 @@ hub_remove() {
 	rm -f "$HUB_KEYS.tmp"
 	awk -F"$T" -v n="$1" '$1!=n' "$HUB_NODES" >"$HUB_NODES.tmp" && mv "$HUB_NODES.tmp" "$HUB_NODES"
 	say "$(t hub_24 "$1")"
+	hub_user_sshconfig
 }
 
 hub_list_raw() {
@@ -297,6 +300,32 @@ hub_ssh() {
 	exec ssh -o "HostKeyAlias=gpx-$1" -p "$_p" "${2:-root}@127.0.0.1"
 }
 
+# The admin who runs "sudo gpx-hub" gets "ssh NAME" / "ssh gpx-NAME" on this server.
+hub_user_sshconfig() {
+	_u=${SUDO_USER:-$(id -un)}
+	_home=$(getent passwd "$_u" 2>/dev/null | cut -d: -f6)
+	[ -n "$_home" ] || _home=$HOME
+	_cf=${HUB_USER_SSH_CONFIG:-$_home/.ssh/config}
+	mkdir -p "$(dirname "$_cf")" && touch "$_cf" || return 0
+	_taken=" $(awk 'index($0, "# >>> gpx-hub >>>") == 1 {skip = 1} !skip && tolower($1) == "host" {for (i = 2; i <= NF; i++) print $i}
+		/^# <<< gpx-hub <<</ {skip = 0}' "$_cf" | tr '\n' ' ') "
+	awk '/^# >>> gpx-hub >>>/{skip=1} !skip{print} /^# <<< gpx-hub <<</{skip=0}' "$_cf" >"$_cf.tmp"
+	{
+		say "# >>> gpx-hub >>> (managed by gpx-hub, do not edit inside)"
+		while IFS="$T" read -r _n _p _d; do
+			[ -n "$_n" ] || continue
+			_al="gpx-$_n"
+			case "$_taken" in *" $_n "*) ;; *) _al="$_al $_n" ;; esac
+			printf 'Host %s\n    HostName 127.0.0.1\n    Port %s\n    User root\n    HostKeyAlias gpx-%s\n' "$_al" "$_p" "$_n"
+		done <"$HUB_NODES" 2>/dev/null
+		say "# <<< gpx-hub <<<"
+	} >>"$_cf.tmp"
+	mv "$_cf.tmp" "$_cf"
+	chmod 600 "$_cf"
+	[ "$(id -u)" = 0 ] && [ -n "$SUDO_USER" ] && chown "$SUDO_USER" "$_cf" "$(dirname "$_cf")" 2>/dev/null
+	say "$(t hub_sshcfg "$_cf")"
+}
+
 # ~/.ssh/config blocks for another PC: then just "ssh gpx-NAME"
 hub_sshconfig() {
 	load_conf
@@ -309,7 +338,7 @@ hub_sshconfig() {
 	while IFS="$T" read -r _n _p _d; do
 		[ -n "$_n" ] || continue
 		say ""
-		say "Host gpx-$_n"
+		say "Host gpx-$_n $_n"
 		say "    HostName 127.0.0.1"
 		say "    Port $_p"
 		say "    User root"
@@ -410,7 +439,7 @@ main() {
 	import) hub_import "$1" "$2" ;;
 	show) hub_show "$1" ;;
 	lang) if [ -n "$1" ]; then hub_lang_set "$1"; else say "$(t lang_now "$(hub_lang_pick)")"; fi ;;
-	sshconfig) hub_sshconfig ;;
+	sshconfig) if [ "$1" = local ]; then hub_user_sshconfig; else hub_sshconfig; fi ;;
 	version) say "gpx-hub $HUB_VERSION" ;;
 	help | -h | --help) usage ;;
 	*) usage; exit 2 ;;

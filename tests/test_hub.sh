@@ -143,3 +143,24 @@ test_hub_init_warns_when_sshd_listens_elsewhere() {
 	out=$(printf 'hub.example.org\n22\n' | hub init 2>&1)
 	assert_not_contains "$out" "ВНИМАНИЕ"
 }
+
+test_hub_add_writes_admin_ssh_config_with_plain_name() {
+	hub_seed
+	cf="$SB/hub-user-ssh/config"
+	mkdir -p "$(dirname "$cf")"
+	printf 'Host barber\n    HostName 198.51.100.7\n' >"$cf"
+	hub add "GPX-JOIN v1 tbl ssh-ed25519 $KB r" >/dev/null
+	hub add "GPX-JOIN v1 barber ssh-ed25519 ${KB}X r" >/dev/null
+	c=$(cat "$cf")
+	assert_contains "$c" "Host barber
+    HostName 198.51.100.7"
+	assert_contains "$c" "Host gpx-tbl tbl
+    HostName 127.0.0.1
+    Port 2223"
+	assert_contains "$c" "Host gpx-barber
+    HostName 127.0.0.1"
+	assert_not_contains "$c" "Host gpx-barber barber"
+	hub remove tbl >/dev/null
+	assert_not_contains "$(cat "$cf")" "gpx-tbl"
+	assert_eq "$(grep -c '>>> gpx-hub >>>' "$cf")" 1 "block duplicated"
+}

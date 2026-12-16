@@ -469,6 +469,7 @@ M_hub_txt_1='gpx-hub —— 用于 SSH 访问 gpx 路由器的中转服务器
   gpx-hub import 名称 端口     把手动配置的路由器加入列表
   gpx-hub show 名称            再次显示该路由器的 GPX-OK 回复
   gpx-hub sshconfig            用于另一台电脑 ~/.ssh/config 的配置块（ssh gpx-名称）
+  gpx-hub sshconfig local      本服务器的 ~/.ssh/config：ssh 名称
   gpx-hub version | help
   gpx-hub lang [ru|en|zh|es]   显示 / 更改语言（会被记住）
   gpx-hub --lang ru|en|zh|es ...   消息语言
@@ -500,3 +501,4 @@ M_ln_step2='第 2 步未完成：请粘贴 GPX-OK 回复（菜单 4 -> 2）。�
 M_hub_port_range='不能使用 SSH 端口 %s：端口 %s-%s 留给路由器的隧道。通常应为 22。'
 M_hub_port_warn='警告：本服务器的 sshd 监听的是端口 %s，而不是 %s。'
 M_hub_port_keep='只有当运营商路由器把这个外部端口转发到本机 sshd（家中电脑在 NAT 之后）时才正确。VPS 上不是这样。保留吗？'
+M_hub_sshcfg='在本服务器上：ssh 路由器名（已写入 %s）'

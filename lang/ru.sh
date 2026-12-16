@@ -471,6 +471,7 @@ M_hub_txt_1='gpx-hub — сервер-посредник для SSH к роут�
   gpx-hub import ИМЯ ПОРТ      внести в список роутер, настроенный вручную
   gpx-hub show ИМЯ             снова показать ответ GPX-OK для роутера
   gpx-hub sshconfig            блоки для ~/.ssh/config другого ПК (ssh gpx-ИМЯ)
+  gpx-hub sshconfig local      ~/.ssh/config этого сервера: ssh ИМЯ
   gpx-hub version | help
   gpx-hub lang [ru|en|zh|es]   показать / сменить язык (запоминается)
   gpx-hub --lang ru|en|zh|es ...   язык сообщений
@@ -502,3 +503,4 @@ M_ln_step2='шаг 2 не сделан: вставьте ответ GPX-OK (ме
 M_hub_port_range='порт SSH %s нельзя: порты %s-%s сервер выдаёт роутерам для туннелей. Обычно нужен 22.'
 M_hub_port_warn='ВНИМАНИЕ: sshd на этом сервере слушает порт(ы) %s, а не %s.'
 M_hub_port_keep='Это верно, только если роутер провайдера пробрасывает этот внешний порт на здешний sshd (ПК дома за NAT). На VPS — нет. Оставить?'
+M_hub_sshcfg='на этом сервере: ssh ИМЯ_РОУТЕРА (записано в %s)'

@@ -237,10 +237,11 @@ test_pc_sshconfig_both_has_backup_alias() {
 	printf 'tbilisi\t2301\toffline\n' | vps_says gpx-hub list --raw
 	printf '8\n\nq\n' | gpg >/dev/null
 	c=$(cat "$HOME/.ssh/config")
-	assert_contains "$c" "Host gpx-tbilisi
+	assert_contains "$c" "Host gpx-tbilisi tbilisi
     HostName 127.0.0.1
     Port 2223"
-	assert_contains "$c" "Host gpx-tbilisi-vps"
+	assert_contains "$c" "Host gpx-tbilisi-vps
+"
 	assert_contains "$c" "ProxyJump gpx-hub"
 }
 
@@ -259,4 +260,21 @@ test_pc_check_tests_forward_from_vps() {
 	echo 1 >"$MOCK_OUT/$(mock_key ssh -o BatchMode=yes -o ConnectTimeout=8 -p 22 me@vps.example.org nc -z -w 5 hub.example.org 2222).rc"
 	out=$(gpg net-check 2>&1)
 	assert_contains "$out" "снаружи (с VPS) порт hub.example.org:2222 закрыт"
+}
+
+test_pc_ssh_config_plain_name_unless_taken() {
+	pc_mode_self
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	hub add "GPX-JOIN v1 minsk ssh-ed25519 ${KB2}X" >/dev/null
+	printf 'Host minsk\n    HostName 198.51.100.9\n' >"$HOME/.ssh/config"
+	printf '8\n\nq\n' | gpg >/dev/null
+	c=$(cat "$HOME/.ssh/config")
+	assert_contains "$c" "Host gpx-tbilisi tbilisi
+    HostName 127.0.0.1"
+	assert_contains "$c" "Host gpx-minsk
+    HostName 127.0.0.1"
+	assert_contains "$c" "HostName 198.51.100.9"
+	# rerun: the plain name stays (its own earlier block does not count as taken)
+	printf '8\n\nq\n' | gpg >/dev/null
+	assert_contains "$(cat "$HOME/.ssh/config")" "Host gpx-tbilisi tbilisi"
 }

@@ -440,7 +440,15 @@ pc_sshconfig_update() {
 	ok "$(t pc_89 "$PC_SSH_CONFIG")"
 }
 
+# Host names the user already has outside the gpx block: never shadow them.
+ssh_hosts_taken() { # FILE BEGIN-MARK
+	[ -f "$1" ] || return 0
+	awk -v b="$2" 'index($0, b) == 1 {skip = 1} !skip && tolower($1) == "host" {for (i = 2; i <= NF; i++) print $i}
+		/^# <<< gpx/ {skip = 0}' "$1"
+}
+
 pc_sshconfig_block() {
+	_taken=" $(ssh_hosts_taken "$PC_SSH_CONFIG" '# >>> gpx >>>' | tr '\n' ' ') "
 	say "# >>> gpx >>> (managed by gpx, do not edit inside)"
 	if [ -n "$(hc vps HOST)" ] && pc_hubs | grep -q vps; then
 		printf 'Host gpx-hub\n    HostName %s\n    Port %s\n    User %s\n' "$(hc vps HOST)" "$(hc vps SSH_PORT)" "$(hc vps ADMIN)"
@@ -450,6 +458,8 @@ pc_sshconfig_block() {
 		while IFS="$PC_TAB" read -r _n _p _s _h _kind; do
 			_alias="gpx-$_n"
 			[ "$_kind" = alt ] && _alias="gpx-$_n-$_h"
+			# plain "ssh NAME" too, when that name is free
+			[ "$_kind" = main ] && case "$_taken" in *" $_n "*) ;; *) _alias="$_alias $_n" ;; esac
 			printf 'Host %s\n    HostName 127.0.0.1\n    Port %s\n    User root\n    HostKeyAlias gpx-%s\n' "$_alias" "$_p" "$_n"
 			[ "$_h" = vps ] && printf '    ProxyJump gpx-hub\n'
 		done
