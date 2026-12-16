@@ -1,0 +1,14 @@
+#!/bin/sh
+# Generic command mock. Logs the call; prints $MOCK_OUT/<name>[_args] if present;
+# exit code from $MOCK_OUT/<name>[_args].rc (default 0).
+name=$(basename "$0")
+[ -n "$MOCK_LOG" ] && echo "$name $*" >>"$MOCK_LOG"
+key=$(printf '%s %s' "$name" "$*" | sed 's/[^A-Za-z0-9.-]/_/g; s/_*$//')
+for k in "$key" "$name"; do
+	if [ -f "$MOCK_OUT/$k" ] || [ -f "$MOCK_OUT/$k.rc" ]; then
+		[ -f "$MOCK_OUT/$k" ] && cat "$MOCK_OUT/$k"
+		[ -f "$MOCK_OUT/$k.rc" ] && exit "$(cat "$MOCK_OUT/$k.rc")"
+		exit 0
+	fi
+done
+exit 0

@@ -1,0 +1,2 @@
+# Sourced modules share variables; A&&B||C is used only for printing.
+disable=SC3043,SC2034,SC2015,SC2009,SC2016,SC2013

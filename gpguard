@@ -1,0 +1,124 @@
+#!/bin/sh
+# gpguard: GL.iNet + GoodPass router toolkit (kill switch, update block, GoodPass role, SSH link).
+# POSIX sh / busybox ash. Runs on the router as root.
+
+_self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+GPG_ROOT=${GPG_ROOT:-$(cd "$(dirname "$_self")" && pwd)}
+
+for _m in common protect check kstest noupdate role link linkserver; do
+	# shellcheck source=/dev/null
+	. "$GPG_ROOT/lib/$_m.sh"
+done
+
+usage() {
+	cat <<'EOF'
+gpguard — защита роутера GL.iNet + GoodPass
+
+  gpguard status                   всё сразу: что сейчас настроено на роутере
+  gpguard check                    проверка kill switch (код выхода 1, если есть FAIL)
+
+  gpguard protect on|off|status    kill switch: замки 1 и 2, DNS-замок, IPv6, UPnP
+  gpguard test up|run|down         живой тест виртуальным клиентом
+  gpguard test clients [сек]       трафик реальных клиентов: туннель / в обход
+
+  gpguard noupdate on|off|status   запрет обновлений прошивки и пакетов
+  gpguard migrate                  перейти со старого /etc/noupdate.sh на gpguard
+
+  gpguard role status|node|client|restore   роль GoodPass (правка mptun_tools)
+
+  gpguard link setup ХОСТ[:ПОРТ] УДАЛЁННЫЙ_ПОРТ [ПОЛЬЗОВАТЕЛЬ]
+  gpguard link on|off|status       обратный SSH-туннель к ПК/VPS
+  gpguard link key                 показать ключ роутера (для точки встречи)
+  gpguard link authorize 'КЛЮЧ'    разрешить ключу (ПК/роутер) вход на роутер
+  gpguard link ssh ПОРТ [польз.]   зайти на другой роутер через точку встречи
+  gpguard link server-config ПОРТ...   команды для настройки ПК/VPS
+
+  gpguard version | help
+
+Флаги (перед командой): -n / --dry-run  показать, что будет сделано, ничего не меняя
+                        -y              не спрашивать подтверждение
+                        --force         разрешить kill switch на ноде
+EOF
+}
+
+cmd_status() {
+	say "gpguard $GPG_VERSION на $(cat /proc/gl-hw-info/model 2>/dev/null || hostname), прошивка $(cat /etc/glversion 2>/dev/null || echo ?)"
+	protect_status
+	noupdate_status
+	role_status
+	link_status
+	head1 "Сохранение при обновлении прошивки"
+	for f in "$GPG_ROOT/" /etc/firewall.killswitch "$RC_LOCAL"; do
+		grep -qxF "$f" "$SYSUPGRADE_CONF" 2>/dev/null && ok "в sysupgrade.conf: $f" || info "нет в sysupgrade.conf: $f"
+	done
+	rc_hook_present && ok "автозапуск gpguard в rc.local" || info "автозапуска gpguard в rc.local нет (переустановите)"
+	return 0
+}
+
+cmd_boot() {
+	[ -e "$GPG_BIN_LINK" ] || ln -sf "$GPG_ROOT/gpguard" "$GPG_BIN_LINK" 2>/dev/null
+	sleep "${GPG_BOOT_DELAY:-30}"
+	noupdate_boot
+	if [ "$(gcfg_get link.enabled)" = 1 ]; then
+		link_install_init
+		"$LINK_INIT" enable
+		link_running || "$LINK_INIT" start
+	fi
+}
+
+dispatch_sub() { # $1 = module, $2 = action, rest = args
+	_mod=$1
+	_act=${2:-status}
+	shift
+	[ $# -gt 0 ] && shift
+	case "$_mod:$_act" in
+	protect:on) protect_on ;;
+	protect:off) protect_off ;;
+	protect:status) protect_status ;;
+	test:up) kst_up ;;
+	test:run) kst_run ;;
+	test:down) kst_down ;;
+	test:clients) kst_clients "$1" ;;
+	noupdate:on | noupdate:off) noupdate_set "$_act" ;;
+	noupdate:status) noupdate_status ;;
+	role:status) role_status ;;
+	role:node) role_node ;;
+	role:client) role_client ;;
+	role:restore) role_restore ;;
+	link:setup) link_setup "$@" ;;
+	link:on) link_on ;;
+	link:off) link_off ;;
+	link:status) link_status ;;
+	link:key) link_key ;;
+	link:authorize) link_authorize "$*" ;;
+	link:ssh) link_ssh "$@" ;;
+	link:server-config) link_server_config "$@" ;;
+	*) usage; exit 2 ;;
+	esac
+}
+
+main() {
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		-n | --dry-run) DRY=1 ;;
+		-y | --yes) ASSUME_YES=1 ;;
+		--force) FORCE=1 ;;
+		*) break ;;
+		esac
+		shift
+	done
+	_cmd=${1:-help}
+	[ $# -gt 0 ] && shift
+	case "$_cmd" in
+	status) cmd_status ;;
+	check) protect_status; [ "$GPG_FAILS" = 0 ] ;;
+	boot) cmd_boot ;;
+	migrate) noupdate_migrate ;;
+	protect | test | noupdate | role | link) dispatch_sub "$_cmd" "$@" ;;
+	version | --version) say "gpguard $GPG_VERSION" ;;
+	help | -h | --help) usage ;;
+	*) usage; exit 2 ;;
+	esac
+}
+
+main "$@"

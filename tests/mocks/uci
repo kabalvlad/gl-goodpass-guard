@@ -1,0 +1,44 @@
+#!/bin/sh
+# Minimal file-backed fake of OpenWrt uci for tests.
+# DB line format: key<TAB>value1<TAB>value2...  (sections: key=pkg.sec, value=type)
+DB=${FAKE_UCI_DB:?FAKE_UCI_DB not set}
+[ -f "$DB" ] || : >"$DB"
+[ "$1" = -q ] && shift
+cmd=$1
+shift
+[ -n "$MOCK_LOG" ] && echo "uci $cmd $*" >>"$MOCK_LOG"
+T=$(printf '\t')
+
+rewrite() { awk "$@" "$DB" >"$DB.tmp" && mv "$DB.tmp" "$DB"; }
+
+case "$cmd" in
+get)
+	awk -F"$T" -v k="$1" '$1==k{s=$2; for(i=3;i<=NF;i++) s=s" "$i; print s; f=1} END{exit !f}' "$DB"
+	;;
+show)
+	awk -F"$T" -v p="$1" -v q="'" 'p=="" || $1==p || index($1, p".")==1 {
+		printf "%s=", $1; for(i=2;i<=NF;i++) printf "%s%s%s%s", (i>2?" ":""), q, $i, q; print "" }' "$DB"
+	;;
+set)
+	k=${1%%=*}
+	v=${1#*=}
+	rewrite -F"$T" -v k="$k" -v v="$v" 'BEGIN{OFS="\t"} $1!=k{print} END{print k, v}'
+	;;
+add_list)
+	k=${1%%=*}
+	v=${1#*=}
+	rewrite -F"$T" -v k="$k" -v v="$v" 'BEGIN{OFS="\t"} $1==k{print $0 "\t" v; f=1; next} {print} END{if(!f) print k, v}'
+	;;
+del_list)
+	k=${1%%=*}
+	v=${1#*=}
+	rewrite -F"$T" -v k="$k" -v v="$v" '$1!=k{print; next} {
+		s=$1; n=0; for(i=2;i<=NF;i++) if($i!=v){s=s "\t" $i; n++} if(n) print s }'
+	;;
+delete)
+	awk -F"$T" -v k="$1" '$1==k || index($1, k".")==1 {f=1} END{exit !f}' "$DB" || exit 1
+	rewrite -F"$T" -v k="$1" '$1!=k && index($1, k".")!=1'
+	;;
+commit) ;;
+*) echo "fake uci: unsupported '$cmd'" >&2; exit 1 ;;
+esac

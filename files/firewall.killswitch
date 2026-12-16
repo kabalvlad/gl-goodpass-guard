@@ -1,0 +1,25 @@
+#!/bin/sh
+# 1) phone via WG server -> GoodPass
+iptables -t mangle -C PREROUTING -i wgserver -j MARK --set-xmark 0x2/0x2 2>/dev/null || iptables -t mangle -I PREROUTING -i wgserver -j MARK --set-xmark 0x2/0x2
+iptables -C FORWARD -i wgserver -o mptun0 -j ACCEPT 2>/dev/null || iptables -I FORWARD -i wgserver -o mptun0 -j ACCEPT
+
+# 2) any DNS from clients -> GoodPass DNS on the router
+for i in br-+ wgserver; do for p in udp tcp; do
+  iptables -t nat -C PREROUTING -i "$i" -p "$p" --dport 53 -j REDIRECT --to-ports 1553 2>/dev/null ||
+  iptables -t nat -I PREROUTING 1 -i "$i" -p "$p" --dport 53 -j REDIRECT --to-ports 1553
+done; done
+
+# 3) KS_FWD: clients may reach only the tunnel or local nets, whatever the uplink
+iptables -N KS_FWD 2>/dev/null; iptables -F KS_FWD
+iptables -A KS_FWD -o mptun0   -j RETURN
+iptables -A KS_FWD -o br-+     -j RETURN
+iptables -A KS_FWD -o wgserver -j RETURN
+iptables -A KS_FWD -j REJECT
+for i in br-+ wgserver; do
+  iptables -C FORWARD -i "$i" -j KS_FWD 2>/dev/null || iptables -I FORWARD 1 -i "$i" -j KS_FWD
+done
+
+# 4) no IPv6 from clients at all
+for i in br-+ wgserver; do
+  ip6tables -C FORWARD -i "$i" -j REJECT 2>/dev/null || ip6tables -I FORWARD 1 -i "$i" -j REJECT
+done

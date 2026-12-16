@@ -1,0 +1,133 @@
+# shellcheck shell=sh
+# Reverse SSH tunnel router -> jump host, so the router (and other routers)
+# can be reached by SSH through a PC with a public IP or a VPS.
+
+LINK_KEY=${LINK_KEY:-$GPG_ROOT/id_dropbear}
+LINK_INIT="$INITD/gpguard-link"
+DROPBEAR_AUTH=${DROPBEAR_AUTH:-/etc/dropbear/authorized_keys}
+LINK_LOCAL_BASE=10000 # "gpguard link ssh P" uses local port P+10000
+
+link_pubkey() { dropbearkey -y -f "$LINK_KEY" 2>/dev/null | grep -E '^(ssh-|ecdsa-)'; }
+
+link_key() {
+	if [ ! -f "$LINK_KEY" ]; then
+		need_root
+		run dropbearkey -t ed25519 -f "$LINK_KEY" >/dev/null 2>&1 ||
+			run dropbearkey -t rsa -s 2048 -f "$LINK_KEY" >/dev/null || die "не удалось создать ключ"
+	fi
+	[ "$DRY" = 1 ] && return 0
+	say "Публичный ключ этого роутера:"
+	link_pubkey
+	_rp=$(gcfg_get link.rport)
+	say ""
+	say "На точку встречи (ПК/VPS) добавьте строку ниже в файл ключей туннеля (по умолчанию /etc/ssh/rtunnel_keys)."
+	say "Префикс разрешает этому ключу держать туннель только на своём порту:"
+	say "restrict,port-forwarding,permitlisten=\"${_rp:-ПОРТ}\",permitopen=\"127.0.0.1:*\" $(link_pubkey)"
+}
+
+# gpguard link setup HOST[:PORT] RPORT [USER]
+link_setup() {
+	[ -n "$1" ] && [ -n "$2" ] || die "использование: gpguard link setup ХОСТ[:ПОРТ] УДАЛЁННЫЙ_ПОРТ [ПОЛЬЗОВАТЕЛЬ]"
+	_host=${1%%:*}
+	_port=22
+	case "$1" in *:*) _port=${1##*:} ;; esac
+	case "$_port$2" in *[!0-9]*) die "порты должны быть числами" ;; esac
+	need_root
+	say "Будет: туннель к $_host:$_port (пользователь ${3:-rtunnel}), на точке встречи порт $2."
+	confirm "Сохранить настройку?" || return 1
+	gcfg_set "link.host=$_host"
+	gcfg_set "link.port=$_port"
+	gcfg_set "link.rport=$2"
+	gcfg_set "link.user=${3:-rtunnel}"
+	link_key
+	say ""
+	say "Дальше: настройте точку встречи (gpguard link server-config), затем gpguard link on"
+}
+
+link_install_init() {
+	cmp -s "$GPG_ROOT/files/gpguard-link.init" "$LINK_INIT" 2>/dev/null && return 0
+	run cp "$GPG_ROOT/files/gpguard-link.init" "$LINK_INIT"
+	run chmod +x "$LINK_INIT"
+}
+
+link_on() {
+	need_root
+	[ -n "$(gcfg_get link.host)" ] || die "сначала: gpguard link setup ХОСТ[:ПОРТ] УДАЛЁННЫЙ_ПОРТ"
+	[ -f "$LINK_KEY" ] || link_key
+	say "Будет: постоянный туннель к $(gcfg_get link.host), запуск при загрузке."
+	confirm "Включить туннель?" || return 1
+	gcfg_set link.enabled=1
+	link_install_init
+	run "$LINK_INIT" enable
+	run "$LINK_INIT" restart
+	[ "$DRY" = 1 ] || sleep 5
+	link_status
+}
+
+link_off() {
+	need_root
+	confirm "Остановить туннель gpguard? (если вы сейчас зашли через него, связь оборвётся)" || return 1
+	gcfg_set link.enabled=0
+	[ -x "$LINK_INIT" ] || { say "туннель gpguard не установлен"; return 0; }
+	run "$LINK_INIT" stop
+	run "$LINK_INIT" disable
+	say "туннель gpguard остановлен"
+}
+
+link_running() { pgrep -f "dbclient.*-i $LINK_KEY" >/dev/null 2>&1; }
+
+link_status() {
+	head1 "SSH-связь (обратный туннель)"
+	_h=$(gcfg_get link.host)
+	if [ -n "$_h" ]; then
+		info "точка встречи: $(gcfg_get link.user)@$_h:$(gcfg_get link.port), порт на ней: $(gcfg_get link.rport)"
+		[ "$(gcfg_get link.enabled)" = 1 ] && info "автозапуск: включён" || info "автозапуск: выключен"
+		if link_running; then ok "туннель gpguard работает"; else bad "туннель gpguard не запущен"; fi
+	else
+		info "туннель gpguard не настроен"
+	fi
+	[ -f "$LINK_KEY" ] && info "ключ роутера: $LINK_KEY"
+	_n=$(grep -c . "$DROPBEAR_AUTH" 2>/dev/null)
+	info "ключей с правом входа на роутер: ${_n:-0} ($DROPBEAR_AUTH)"
+	link_legacy_report
+}
+
+# Tunnels made by hand earlier (e.g. ssh/dbclient -R in rc.local).
+link_legacy_report() {
+	_p=$(ps w 2>/dev/null | grep -E '(dbclient|ssh|autossh) .*-R ' | grep -v -e grep -e "$LINK_KEY")
+	[ -n "$_p" ] && { info "работает другой обратный туннель (не gpguard):"; printf '%s\n' "$_p" | sed 's/^/        /'; }
+	for f in "$RC_LOCAL" /etc/crontabs/root "$INITD"/*; do
+		[ "$f" = "$LINK_INIT" ] && continue
+		grep -qE '(dbclient|ssh|autossh) .*-R ' "$f" 2>/dev/null && info "обратный туннель прописан в: $f"
+	done
+	return 0
+}
+
+# Allow a key (PC or another router) to log into this router.
+link_authorize() {
+	[ -n "$1" ] || die "использование: gpguard link authorize 'ssh-ed25519 AAAA... комментарий'"
+	case "$1" in ssh-* | ecdsa-*) ;; *) die "это не похоже на публичный ключ SSH" ;; esac
+	need_root
+	say "Будет: ключ '$(printf '%s' "$1" | cut -c1-40)...' получит вход на роутер под root без пароля."
+	confirm "Разрешить?" || return 1
+	run mkdir -p "$(dirname "$DROPBEAR_AUTH")"
+	ensure_line "$DROPBEAR_AUTH" "$1"
+	run chmod 600 "$DROPBEAR_AUTH"
+	ok "ключ добавлен в $DROPBEAR_AUTH"
+}
+
+# From this router, SSH into another router that keeps its tunnel on the same jump host.
+link_ssh() {
+	[ -n "$1" ] || die "использование: gpguard link ssh УДАЛЁННЫЙ_ПОРТ_ДРУГОГО_РОУТЕРА [ПОЛЬЗОВАТЕЛЬ]"
+	case "$1" in "" | *[!0-9]*) die "порт должен быть числом" ;; esac
+	[ "$1" -ge 1 ] && [ "$1" -le 55535 ] || die "порт вне диапазона 1..55535"
+	_h=$(gcfg_get link.host)
+	[ -n "$_h" ] || die "сначала: gpguard link setup"
+	_lp=$(($1 + LINK_LOCAL_BASE)) # own local port per remote router
+	dbclient -N -T -y -K 30 -i "$LINK_KEY" -p "$(gcfg_get link.port)" \
+		-L "127.0.0.1:$_lp:127.0.0.1:$1" "$(gcfg_get link.user)@$_h" &
+	_fw=$!
+	trap 'kill "$_fw" 2>/dev/null' EXIT INT TERM
+	sleep 4
+	dbclient -y -i "$LINK_KEY" -p "$_lp" "${2:-root}@127.0.0.1"
+}

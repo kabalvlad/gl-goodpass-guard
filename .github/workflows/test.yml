@@ -1,0 +1,14 @@
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck busybox dash
+      - name: shellcheck
+        run: shellcheck -s sh gpguard install.sh lib/*.sh files/gpguard-link.init
+      - name: tests (dash)
+        run: SHELL_UNDER_TEST=dash dash tests/run.sh
+      - name: tests (busybox)
+        run: SHELL_UNDER_TEST="busybox sh" busybox sh tests/run.sh
