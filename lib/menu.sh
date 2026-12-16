@@ -60,6 +60,7 @@ menu_main() {
 		say "  4) SSH-доступ через сервер    $(qs_link)"
 		say "  5) Полная проверка всего"
 		say "  6) Обновить gpx"
+		say "  7) Сменить тип устройства"
 		say ""
 		say "  h) Справка   q) Выход"
 		ui_read
@@ -70,6 +71,7 @@ menu_main() {
 		4) menu_link ;;
 		5) ui_do cmd_status ;;
 		6) ui_do cmd_update ;;
+		7) menu_switch_device; [ "$GPX_SWITCH" = 1 ] && break ;;
 		h | H | '?') ui_do help_full ;;
 		q | Q | 0 | exit) break ;;
 		esac

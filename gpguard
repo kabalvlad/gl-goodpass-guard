@@ -6,7 +6,7 @@ _self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 GPG_ROOT=${GPG_ROOT:-$(cd "$(dirname "$_self")" && pwd)}
 GPG_REPO=${GPG_REPO:-kabalvlad/gl-goodpass-guard}
 
-for _m in common protect check kstest noupdate role link menu; do
+for _m in common protect check kstest noupdate role link menu device pc; do
 	# shellcheck source=/dev/null
 	. "$GPG_ROOT/lib/$_m.sh"
 done
@@ -16,7 +16,15 @@ usage() {
 	cat <<'EOF'
 gpx — защита роутера GL.iNet + GoodPass
 
-  gpx                          меню (пункты 1, 2, 3...)
+  gpx                          меню (при первом запуске — выбор: роутер / компьютер / сервер)
+  gpx device [router|pc|server]   показать / сменить тип устройства
+
+Компьютер пользователя:
+  gpx routers                  список роутеров (через сервер и напрямую)
+  gpx connect ИМЯ              зайти на роутер по SSH
+  gpx net-check                пинг сервера-посредника, порт SSH, роутеры
+
+Роутер:
   gpx status                   всё сразу: что сейчас настроено
   gpx check                    проверка kill switch (код выхода 1, если есть FAIL)
 
@@ -83,7 +91,7 @@ cmd_status() {
 }
 
 cmd_update() {
-	need_root
+	is_openwrt && need_root
 	_t=$(mktemp /tmp/gpx-install.XXXXXX) || die "mktemp"
 	curl -fsSL -m 60 "https://raw.githubusercontent.com/$GPG_REPO/${1:-main}/install.sh" -o "$_t" ||
 		{ rm -f "$_t"; die "не скачалось с GitHub"; }
@@ -151,7 +159,11 @@ main() {
 	_cmd=${1:-menu}
 	[ $# -gt 0 ] && shift
 	case "$_cmd" in
-	menu) menu_main ;;
+	menu) menu_start ;;
+	device) if [ -n "$1" ]; then dev_set "$1"; else say "Тип устройства: $(dev_label "$(dev_get)")"; fi ;;
+	routers) pc_list ;;
+	connect) [ -n "$1" ] || die "использование: gpx connect ИМЯ"; pc_connect "$1" ;;
+	net-check) pc_check ;;
 	status) cmd_status ;;
 	check) protect_status; [ "$GPG_FAILS" = 0 ] ;;
 	boot) cmd_boot ;;
