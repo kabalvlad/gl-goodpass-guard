@@ -63,8 +63,9 @@ qs_role() {
 }
 
 qs_link() {
-	_h=$(gcfg_get link.host)
-	if [ -z "$_h" ]; then printf "$M_mn_11"
+	if [ -z "$(link_slots)" ]; then
+		_nm=$(gcfg_get link.name)
+		if [ -n "$_nm" ]; then st_warn "$(t mn_step2 "$_nm")"; else printf "$M_mn_11"; fi
 	else
 		_all=0 _up=0
 		for _s in $(link_slots); do
@@ -207,11 +208,7 @@ menu_link_request() {
 	printf "$M_mn_54" "$_dn"
 	read -r _n || _n=""
 	[ -n "$_n" ] || _n=$_dn
-	_dh=$(gcfg_get link.host)
-	printf "$M_mn_55" "$_dh"
-	read -r _h || _h=""
-	[ -n "$_h" ] || _h=$_dh
-	ui_do link_join_request "$_n" "$_h"
+	ui_do link_join_request "$_n"
 }
 
 menu_link_answer() {

@@ -52,17 +52,19 @@ valid_name() { case "$1" in "" | *[!a-z0-9-]* | -*) return 1 ;; esac; [ ${#1} -l
 valid_port() { case "$1" in "" | *[!0-9]*) return 1 ;; esac; [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
 
 # Step 1: print a one-line request to paste into "gpx-hub add".
-link_join_request() { # NAME HOST[:PORT]
+# Only the name is needed: the server address comes with its answer (step 2).
+# A second argument (server address, gpx 0.3-0.6) is accepted and ignored.
+link_join_request() { # NAME
 	valid_name "$1" || die "$(t ln_10)"
-	[ -n "$2" ] || die "$(t ln_11)"
-	_hp=22
-	case "$2" in *:*) _hp=${2##*:} ;; esac
-	valid_port "$_hp" || die "$(t ln_12)"
 	need_root
 	link_key_ensure
 	gcfg_set "link.name=$1"
-	gcfg_set "link.host=${2%%:*}"
-	gcfg_set "link.port=$_hp"
+	# a slot without the server answer is only a leftover of an old step 1
+	for _s in $LINK_SECS; do
+		[ -n "$(gcfg_get "$_s.rport")" ] && continue
+		gcfg_del "$_s.host"
+		gcfg_del "$_s.port"
+	done
 	[ "$DRY" = 1 ] && return 0
 	say "$(t ln_13)"
 	say ""
@@ -172,13 +174,15 @@ link_running_to() { pgrep -f "dbclient.*-i $LINK_KEY.*@$1\$" >/dev/null 2>&1; }
 
 link_status() {
 	head1 "$(t ln_31)"
-	_h=$(gcfg_get link.host)
-	if [ -n "$_h" ]; then
-		info "$(t ln_32 "$(gcfg_get link.name)")"
+	_nm=$(gcfg_get link.name)
+	if [ -z "$(link_slots)" ] && [ -n "$_nm" ]; then
+		info "$(t ln_32 "$_nm")"
+		warn "$(t ln_step2 "$_nm")"
+	elif [ -n "$(link_slots)" ]; then
+		info "$(t ln_32 "$_nm")"
 		[ "$(gcfg_get link.enabled)" = 1 ] && info "$(t ln_33)" || info "$(t ln_34)"
-		for _s in $LINK_SECS; do
+		for _s in $(link_slots); do
 			_h=$(gcfg_get "$_s.host")
-			[ -n "$_h" ] || continue
 			info "$(t ln_35 "$(gcfg_get "$_s.user")" "$_h" "$(gcfg_get "$_s.port")" "$(gcfg_get "$_s.rport")")"
 			if link_running_to "$_h"; then ok "$(t ln_36 "$_h")"; else bad "$(t ln_37 "$_h")"; fi
 		done

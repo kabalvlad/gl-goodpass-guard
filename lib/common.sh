@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # Common helpers for gpguard. POSIX sh / busybox ash.
 
-GPG_VERSION="0.6.2"
+GPG_VERSION="0.6.3"
 
 # Paths are overridable so tests can run against a fake root.
 GPG_ROOT=${GPG_ROOT:-/etc/gpguard}
@@ -121,6 +121,12 @@ gcfg_set() {
 	uci -q get "gpguard.$_sec" >/dev/null || uci set "gpguard.$_sec=module"
 	uci set "gpguard.$1"
 	uci commit gpguard
+}
+
+gcfg_del() {
+	[ "$DRY" = 1 ] && { printf 'DRY   uci delete gpguard.%s\n' "$1"; return 0; }
+	uci -q delete "gpguard.$1" && uci commit gpguard
+	return 0
 }
 
 tunnel_up() { ip link show mptun0 2>/dev/null | grep -q '[<,]UP[,>]'; }

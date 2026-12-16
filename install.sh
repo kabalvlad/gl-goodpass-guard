@@ -2,7 +2,7 @@
 # gpx installer / updater — one line on ANY device (GL.iNet router, user PC, VPS):
 #   sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)"
 # A fixed version (git tag):
-#   sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)" - v0.6.2
+#   sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)" - v0.6.3
 # Installs the tool only. It does NOT turn any protection on or off.
 # Then it starts gpx, which asks once: language, then router / user computer / server.
 

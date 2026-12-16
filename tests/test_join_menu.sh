@@ -8,8 +8,31 @@ test_join_request_prints_one_line() {
 	echo "ssh-ed25519 $KEY_B64 root@GL-MT3000" >"$MOCK_OUT/dropbearkey"
 	out=$(gpg link request tbilisi hub.example.org:2222)
 	assert_contains "$out" "GPX-JOIN v1 tbilisi ssh-ed25519 $KEY_B64"
+	assert_eq "$(uci_get gpguard.link.name)" tbilisi
+	assert_eq "$(uci_get gpguard.link.host)" "" "step 1 must not store a server"
+}
+
+test_step1_clears_wrong_address_and_menu_waits_for_step2() {
+	: >"$LINK_KEY"
+	uci set gpguard.link=module
+	uci set gpguard.link.host=2223 # a port typed as the address by an older gpx
+	uci set gpguard.link.port=22
+	gpg link request tbc >/dev/null
+	assert_eq "$(uci_get gpguard.link.host)" ""
+	out=$(printf '4\n3\n\n0\nq\n' | gpg 2>&1)
+	assert_contains "$out" "ждёт шаг 2 (tbc)"
+	assert_contains "$out" "sudo gpx-hub show tbc"
+	gpg -y link answer 'GPX-OK v1 tbl hub.example.org 22 rtunnel 2223' >/dev/null 2>&1
 	assert_eq "$(uci_get gpguard.link.host)" hub.example.org
-	assert_eq "$(uci_get gpguard.link.port)" 2222
+	assert_eq "$(uci_get gpguard.link.name)" tbl
+}
+
+test_step1_menu_asks_only_the_name() {
+	: >"$LINK_KEY"
+	echo "ssh-ed25519 $KEY_B64 root@GL-MT3000" >"$MOCK_OUT/dropbearkey"
+	out=$(printf '4\n1\ntbilisi\n\n0\nq\n' | gpg 2>&1)
+	assert_contains "$out" "GPX-JOIN v1 tbilisi ssh-ed25519 $KEY_B64"
+	assert_not_contains "$out" "Адрес сервера"
 }
 
 test_join_request_rejects_bad_name() {
