@@ -1,0 +1,135 @@
+[Русский](README.md) | [English](README.en.md) | [中文](README.zh.md) | **Español**
+
+# gpx — protección y acceso remoto para routers GL.iNet con GoodPass
+
+## Acerca del proyecto
+
+**gpx** es un único programa de consola con un menú numerado sencillo (1, 2, 3…) para tres tipos de dispositivos:
+
+| Dispositivo | Qué hace gpx |
+|---|---|
+| **Router** GL.iNet (módem) | Envía todo el tráfico de internet de los dispositivos conectados solo a través del túnel cifrado de GoodPass. Si el túnel se cae, no hay internet y la IP real nunca se filtra (kill switch). Bloquea las actualizaciones de firmware no deseadas, cambia el rol de GoodPass y mantiene un túnel SSH permanente hacia tu servidor |
+| **Ordenador del usuario** | Muestra todos los routers conectados mediante túneles gpx y su estado: en línea/desconectado, protección, actualizaciones, rol, firmware. Abre SSH a cualquier router con un solo comando y comprueba la conexión |
+| **Servidor intermedio** | Un VPS o un PC con IP pública. Los routers y los ordenadores se encuentran allí, aunque todos estén detrás de NAT |
+
+### Para qué sirve
+
+- **Ocultar tu IP real.** Los dispositivos detrás del router salen a internet solo a través del nodo GoodPass elegido, por ejemplo en otro país. Si el túnel se corta, internet se detiene en lugar de salir directamente.
+- **Sin configuración manual.** Lo que antes era una guía larga con decenas de comandos ahora es una sola opción del menú con comprobación incluida.
+- **Llegar a routers lejanos.** Un router en casa de un familiar o en otro país suele estar detrás del NAT del proveedor y no es accesible. gpx mantiene un túnel hacia tu servidor y entras por nombre: `ssh gpx-tbilisi`.
+- **Verlo todo de un vistazo.** Desde tu ordenador ves qué routers están en línea y si su protección está activada.
+- **Routers ya configurados.** gpx reconoce una configuración hecha antes a mano y no la rompe.
+
+---
+
+## Instalación — una línea en cualquier dispositivo
+
+Router (terminal SSH o GoodCloud → Terminal), ordenador o VPS — el mismo comando:
+
+```sh
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)"
+```
+
+Tras la instalación, gpx pregunta **una sola vez** qué tipo de dispositivo es y recuerda la respuesta:
+
+```
+  1) Router (módem GL.iNet)       — protección, actualizaciones, túnel al servidor
+  2) Ordenador del usuario        — SSH a los routers, comprobación de conexión
+  3) Servidor intermedio          — VPS o PC con IP pública que conecta a todos
+```
+
+Después basta con ejecutar `gpx`. El tipo se cambia desde el menú o con `gpx device router|pc|server`.
+
+- La instalación **no cambia nada**: la protección, el bloqueo de actualizaciones y los túneles los activas tú.
+- En un router se instala en `/etc/gpguard` y sobrevive a reinicios y actualizaciones de firmware. En un ordenador se instala en `~/.local/share/gpx`, sin root.
+- Actualizar: opción del menú «Actualizar gpx» o `gpx update`.
+
+> La interfaz del programa está en ruso.
+
+---
+
+## Menú del router
+
+| Opción | Qué hace |
+|---|---|
+| 1. Protección | Candado 1: sin salida directa lan→wan. Candado 2 (`KS_FWD`): «solo por el túnel», funciona aunque se abra el candado 1. Candado DNS, IPv6 y UPnP desactivados. Comprobación, prueba en vivo con un «cliente virtual», tráfico por dispositivo (túnel / directo) |
+| 2. Actualizaciones | El router no busca ni descarga actualizaciones si tú no lo pides. GoodCloud sigue funcionando |
+| 3. Rol | Convertir un MT3000 en nodo GoodPass (el firmware 4.11.1 no lo permite) o en cliente, con reversión |
+| 4. Acceso SSH | Túnel permanente al servidor intermedio. Conectar requiere copiar y pegar dos veces |
+
+## Menú del ordenador
+
+La pantalla principal lista los routers conectados mediante túneles gpx (en línea / desconectado). Opciones: conectar a un router, tabla detallada, comprobación de conexión, enviar tu clave a un router (acceso sin contraseña), configurar el servidor intermedio, añadir un router, dar nombre a un túnel sin nombre, actualizar `~/.ssh/config`, otros hosts de `~/.ssh/config`.
+
+```
+#   ROUTER           CONEXIÓN       PROTECCIÓN    ACTUALIZ.    ROL       FIRMWARE
+1   tbilisi          ✓ en línea     ✓ activada    ✓ bloqueadas cliente   4.11.1
+2   minsk            ✗ desconectado -
+```
+
+---
+
+## SSH a routers lejanos a través del servidor intermedio
+
+```
+ ordenador ──ssh──► servidor intermedio ◄══túnel══ router «tbilisi»
+                    (IP pública)        ◄══túnel══ router «minsk»
+```
+
+Tanto el router como el ordenador se conectan al servidor **por sí mismos** (conexiones salientes), así que el NAT en cualquiera de los lados no importa.
+
+| Servidor intermedio | Cuándo | Cómo |
+|---|---|---|
+| **Este ordenador** | tiene IP pública, o el router del proveedor le redirige un puerto | ordenador: `gpx` → 5 → 2 |
+| **VPS** | el ordenador no tiene IP pública | ordenador: `gpx` → 5 → 1 (gpx se instala solo en el VPS) |
+
+En el servidor se crea el usuario `rtunnel`: sin contraseña ni shell, solo túneles, un puerto por router. Requiere Linux con OpenSSH 8.2+.
+
+### Conectar un router — copiar y pegar dos veces
+
+1. **Router:** `gpx` → 4 → 1. Introduce un nombre (p. ej. `tbilisi`) y la dirección del servidor. Obtienes una línea `GPX-JOIN v1 tbilisi ssh-ed25519 AAAA...`
+2. **Ordenador:** `gpx` → 6, pega esa línea. Obtienes la respuesta `GPX-OK v1 tbilisi 203.0.113.10 22 rtunnel 2223`
+3. **Router:** `gpx` → 4 → 2, pega la respuesta. El túnel se levanta y se restablece solo tras cortes y reinicios.
+
+Después, en el ordenador: `gpx` → 4 (acceso sin contraseña), `gpx` → 8, y `ssh gpx-tbilisi` funciona desde cualquier terminal.
+Un router conectado a mano antes de gpx aparece como `port-2223`; la opción 7 le da un nombre sin cambiar nada.
+
+---
+
+## Comandos sin menú
+
+```text
+gpx | gpx device [router|pc|server] | help | version | update [versión]
+Ordenador: gpx routers [--full] | connect NOMBRE | net-check
+Router:    gpx status | check | summary | protect on|off|status | test up|run|down|clients
+           gpx noupdate on|off|status | role status|node|client|restore
+           gpx link request NOMBRE SERVIDOR[:PUERTO] | answer 'GPX-OK ...' | on | off | status
+Servidor:  gpx-hub list | add 'GPX-JOIN ...' | ssh NOMBRE | remove NOMBRE | import NOMBRE PUERTO | init
+```
+
+Opciones antes del comando: `-n` muestra qué se haría sin cambiar nada; `-y` omite las preguntas.
+Todo lo que cambia la protección, el rol o el acceso primero indica qué va a cambiar y pregunta `[y/N]`.
+
+## Seguridad
+
+- El instalador descarga el código de GitHub por HTTPS y lo ejecuta. No hay firma. Fija una etiqueta para tener la misma versión en todas partes: `sh -c "$(curl -fsSL .../install.sh)" - v0.4.1`.
+- En el servidor cada router tiene su propia clave y su propio puerto (`restrict,port-forwarding,permitlisten="PUERTO"`), así que no puede ocupar el puerto de otro. `rtunnel` no tiene shell ni contraseña.
+- El router acepta la clave del servidor en la primera conexión, igual que `ssh`. Conéctate la primera vez cuando estés seguro de que la dirección es tu servidor.
+- La clave del router `/etc/gpguard/id_dropbear` acaba en las copias de seguridad de su configuración. Si una copia se filtra: `gpx-hub remove NOMBRE` y vuelve a conectar el router.
+- «Enviar clave» / «Permitir clave» dan a esa clave acceso **root** al router. Usa solo tus propias claves.
+
+## Limitaciones
+
+- `curl ifconfig.me` en la consola del router muestra la IP del proveedor: es el tráfico propio del router, no una fuga. Prueba los dispositivos con el menú 1 → 4.
+- La redirección de puertos a dispositivos detrás del router no funciona con la protección activada.
+- Un dispositivo con una segunda salida a internet (datos móviles, otra Wi-Fi) evita el router.
+- Probado en GL-MT3000 con firmware 4.11.x. Otros modelos GL.iNet probablemente funcionan, pero no se han probado.
+
+## Desarrollo
+
+```sh
+sh tests/run.sh                                         # pruebas: simulaciones en lugar de uci, iptables, ssh
+SHELL_UNDER_TEST="busybox sh" busybox sh tests/run.sh   # como en el router
+```
+
+POSIX sh: funciona en busybox ash (router), dash y bash. Licencia MIT.
