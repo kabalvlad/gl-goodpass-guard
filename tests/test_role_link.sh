@@ -72,14 +72,6 @@ test_link_authorize_validates_and_dedups() {
 	assert_eq "$(grep -c . "$DROPBEAR_AUTH")" 1
 }
 
-test_link_server_config_lists_ports() {
-	out=$(gpg link server-config 2223 2224)
-	assert_contains "$out" "PermitListen 2223 2224"
-	assert_contains "$out" "PermitOpen 127.0.0.1:2223 localhost:2223 127.0.0.1:2224 localhost:2224"
-	assert_contains "$out" "Match User rtunnel"
-	gpg link server-config abc >/dev/null 2>&1 && fail "non-numeric port accepted"
-	return 0
-}
 
 test_link_status_finds_handmade_tunnel() {
 	printf '#!/bin/sh\nssh -N -R 2223:localhost:22 rtunnel@203.0.113.5 &\nexit 0\n' >"$RC_LOCAL"

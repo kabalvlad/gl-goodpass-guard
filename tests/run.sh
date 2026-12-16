@@ -5,7 +5,7 @@
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SHELL_UNDER_TEST=${SHELL_UNDER_TEST:-sh}
 MOCKS="uci"
-GENERIC="iptables ip6tables ip pgrep nslookup ping curl logger dropbearkey dbclient mptun_tools sleep sysupgrade id ps"
+GENERIC="useradd sshd systemctl ss iptables ip6tables ip pgrep nslookup ping curl logger dropbearkey dbclient mptun_tools sleep sysupgrade id ps"
 
 setup() {
 	SB=$(mktemp -d)
@@ -23,11 +23,14 @@ setup() {
 	export MPTUN_TOOLS="$SB/mptun_tools" MPTUN_ROM="$SB/rom_mptun_tools" HW_MODEL_FILE="$SB/model"
 	export NU_LEGACY_SCRIPT="$SB/noupdate.sh" NU_LEGACY_STATE="$SB/noupdate.state"
 	export DROPBEAR_AUTH="$SB/authorized_keys" LINK_KEY="$SB/id_dropbear" GPG_BIN_LINK="$SB/gpguard-link"
+	export HUB_UID=0 HUB_DIR="$SB/hub" HUB_KEYS="$SB/rtunnel_keys" HUB_SSHD_MAIN="$SB/sshd_config" HUB_SSHD_D="$SB/sshd_config.d" HUB_BIN="$SB/gpx-hub"
 	export GPG_UID=0 GPG_BOOT_DELAY=0 DRY=0 ASSUME_YES=0 FORCE=0
 	: >"$MOCK_LOG"
 }
 
 gpg() { $SHELL_UNDER_TEST "$REPO/gpguard" "$@"; }
+hub() { $SHELL_UNDER_TEST "$REPO/hub/gpx-hub" "$@"; }
+mock_key() { printf '%s' "$*" | sed 's/[^A-Za-z0-9.-]/_/g; s/_*$//'; }
 uci_get() { uci -q get "$1"; }
 
 fail() { printf '    FAIL: %s\n' "$*"; exit 1; }

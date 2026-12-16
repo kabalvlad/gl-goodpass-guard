@@ -9,12 +9,15 @@ LINK_LOCAL_BASE=10000 # "gpguard link ssh P" uses local port P+10000
 
 link_pubkey() { dropbearkey -y -f "$LINK_KEY" 2>/dev/null | grep -E '^(ssh-|ecdsa-)'; }
 
+link_key_ensure() {
+	[ -f "$LINK_KEY" ] && return 0
+	need_root
+	run dropbearkey -t ed25519 -f "$LINK_KEY" >/dev/null 2>&1 ||
+		run dropbearkey -t rsa -s 2048 -f "$LINK_KEY" >/dev/null || die "не удалось создать ключ"
+}
+
 link_key() {
-	if [ ! -f "$LINK_KEY" ]; then
-		need_root
-		run dropbearkey -t ed25519 -f "$LINK_KEY" >/dev/null 2>&1 ||
-			run dropbearkey -t rsa -s 2048 -f "$LINK_KEY" >/dev/null || die "не удалось создать ключ"
-	fi
+	link_key_ensure
 	[ "$DRY" = 1 ] && return 0
 	say "Публичный ключ этого роутера:"
 	link_pubkey
@@ -41,7 +44,53 @@ link_setup() {
 	gcfg_set "link.user=${3:-rtunnel}"
 	link_key
 	say ""
-	say "Дальше: настройте точку встречи (gpguard link server-config), затем gpguard link on"
+	say "Дальше: добавьте ключ на сервер, затем gpx link on"
+}
+
+valid_name() { case "$1" in "" | *[!a-z0-9-]* | -*) return 1 ;; esac; [ ${#1} -le 32 ]; }
+valid_port() { case "$1" in "" | *[!0-9]*) return 1 ;; esac; [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+
+# Step 1: print a one-line request to paste into "gpx-hub add".
+link_join_request() { # NAME HOST[:PORT]
+	valid_name "$1" || die "имя: латинские буквы, цифры и '-', до 32 символов (например tbilisi)"
+	[ -n "$2" ] || die "нужен адрес сервера gpx-hub"
+	_hp=22
+	case "$2" in *:*) _hp=${2##*:} ;; esac
+	valid_port "$_hp" || die "порт ssh сервера должен быть числом"
+	need_root
+	link_key_ensure
+	gcfg_set "link.name=$1"
+	gcfg_set "link.host=${2%%:*}"
+	gcfg_set "link.port=$_hp"
+	[ "$DRY" = 1 ] && return 0
+	say "Скопируйте строку ниже ЦЕЛИКОМ и вставьте на сервере: gpx-hub -> «Добавить роутер»"
+	say ""
+	say "GPX-JOIN v1 $1 $(link_pubkey | awk '{print $1, $2}')"
+	say ""
+	say "Сервер выдаст ответ GPX-OK ... — вставьте его здесь (меню 4 -> шаг 2 или: gpx link answer 'GPX-OK ...')."
+}
+
+# Step 2: GPX-OK v1 NAME HOST PORT USER RPORT
+link_join_answer() {
+	set -f
+	# shellcheck disable=SC2086 # split the pasted line into fields on purpose
+	set -- $1
+	set +f
+	[ "$1" = GPX-OK ] && [ "$2" = v1 ] && [ $# -ge 7 ] || die "это не ответ сервера (нужна строка: GPX-OK v1 ...)"
+	valid_name "$3" || die "в ответе неверное имя"
+	valid_port "$5" && valid_port "$7" || die "в ответе неверный порт"
+	valid_name "$6" || die "в ответе неверный пользователь"
+	_mine=$(gcfg_get link.name)
+	[ -z "$_mine" ] || [ "$_mine" = "$3" ] || warn "ответ для '$3', а этот роутер назван '$_mine'"
+	need_root
+	say "Будет: постоянный туннель к $4:$5 (пользователь $6), на сервере этот роутер = '$3', порт $7."
+	confirm "Сохранить и включить?" || return 1
+	gcfg_set "link.name=$3"
+	gcfg_set "link.host=$4"
+	gcfg_set "link.port=$5"
+	gcfg_set "link.user=$6"
+	gcfg_set "link.rport=$7"
+	link_start
 }
 
 link_install_init() {
@@ -53,9 +102,14 @@ link_install_init() {
 link_on() {
 	need_root
 	[ -n "$(gcfg_get link.host)" ] || die "сначала: gpguard link setup ХОСТ[:ПОРТ] УДАЛЁННЫЙ_ПОРТ"
-	[ -f "$LINK_KEY" ] || link_key
+	[ -n "$(gcfg_get link.rport)" ] || die "нет порта на сервере: сначала шаг 2 (ответ сервера)"
 	say "Будет: постоянный туннель к $(gcfg_get link.host), запуск при загрузке."
 	confirm "Включить туннель?" || return 1
+	link_start
+}
+
+link_start() {
+	link_key_ensure
 	gcfg_set link.enabled=1
 	link_install_init
 	run "$LINK_INIT" enable
@@ -80,7 +134,8 @@ link_status() {
 	head1 "SSH-связь (обратный туннель)"
 	_h=$(gcfg_get link.host)
 	if [ -n "$_h" ]; then
-		info "точка встречи: $(gcfg_get link.user)@$_h:$(gcfg_get link.port), порт на ней: $(gcfg_get link.rport)"
+		info "имя на сервере: $(gcfg_get link.name)"
+		info "сервер: $(gcfg_get link.user)@$_h:$(gcfg_get link.port), порт роутера на нём: $(gcfg_get link.rport)"
 		[ "$(gcfg_get link.enabled)" = 1 ] && info "автозапуск: включён" || info "автозапуск: выключен"
 		if link_running; then ok "туннель gpguard работает"; else bad "туннель gpguard не запущен"; fi
 	else

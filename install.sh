@@ -1,8 +1,8 @@
 #!/bin/sh
-# gpguard installer / updater. Run on the router as root:
-#   curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh -o /tmp/gpg-install.sh
-#   sh /tmp/gpg-install.sh            # latest (main)
-#   sh /tmp/gpg-install.sh v0.1.0     # a fixed version (git tag)
+# gpx installer / updater. One line in the router terminal (root):
+#   sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)"
+# A fixed version (git tag):
+#   sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)" - v0.2.0
 # Installs the tool only. It does NOT turn any protection on or off.
 
 REPO=${GPG_REPO:-kabalvlad/gl-goodpass-guard}
@@ -18,7 +18,6 @@ tmp=$(mktemp -d /tmp/gpguard.XXXXXX) || fail "mktemp"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 echo "Скачиваю $REPO ($REF)..."
-[ "$REF" = main ] && echo "Совет: для одинаковой версии на всех роутерах ставьте тег, например: sh $0 v0.1.0"
 curl -fsSL -m 60 "https://codeload.github.com/$REPO/tar.gz/$REF" -o "$tmp/src.tgz" ||
 	fail "не скачалось. Есть интернет у роутера? Правильная версия '$REF'?"
 tar -xzf "$tmp/src.tgz" -C "$tmp" || fail "архив повреждён"
@@ -41,6 +40,7 @@ mv "$stage/lib" "$stage/files" "$DEST/"
 mv "$stage/gpguard" "$DEST/gpguard"
 rm -rf "${stage:?}"
 ln -sf "$DEST/gpguard" /usr/bin/gpguard
+ln -sf "$DEST/gpguard" /usr/bin/gpx
 [ -f /etc/config/gpguard ] || : >/etc/config/gpguard
 
 GPG_ROOT=$DEST
@@ -50,5 +50,6 @@ keep_on_upgrade "$DEST/"
 keep_on_upgrade "$RC_LOCAL"
 rc_hook_install
 
-echo "Установлено: $("$DEST/gpguard" version). Текущее состояние роутера:"
-"$DEST/gpguard" status
+echo ""
+echo "Установлено: $("$DEST/gpguard" version)."
+echo "Запуск меню:  gpx        Справка:  gpx help"

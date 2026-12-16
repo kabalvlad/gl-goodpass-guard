@@ -1,0 +1,72 @@
+# shellcheck shell=sh
+# Router <-> gpx-hub join flow, and the interactive menu.
+
+KEY_B64='AAAAC3NzaC1lZDI1NTE5AAAAIExampleKey0123456789abcdefABCDEF'
+
+test_join_request_prints_one_line() {
+	: >"$LINK_KEY"
+	echo "ssh-ed25519 $KEY_B64 root@GL-MT3000" >"$MOCK_OUT/dropbearkey"
+	out=$(gpg link request tbilisi hub.example.org:2222)
+	assert_contains "$out" "GPX-JOIN v1 tbilisi ssh-ed25519 $KEY_B64"
+	assert_eq "$(uci_get gpguard.link.host)" hub.example.org
+	assert_eq "$(uci_get gpguard.link.port)" 2222
+}
+
+test_join_request_rejects_bad_name() {
+	gpg link request 'Bad Name' hub >/dev/null 2>&1 && fail "bad name accepted"
+	gpg link request '-x' hub >/dev/null 2>&1 && fail "leading dash accepted"
+	return 0
+}
+
+test_join_answer_configures_and_starts() {
+	: >"$LINK_KEY"
+	gpg -y link answer 'GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2224' >/dev/null
+	assert_eq "$(uci_get gpguard.link.rport)" 2224
+	assert_eq "$(uci_get gpguard.link.user)" rtunnel
+	assert_eq "$(uci_get gpguard.link.enabled)" 1
+	cmp -s "$REPO/files/gpguard-link.init" "$INITD/gpguard-link" || fail "service not installed"
+}
+
+test_join_answer_rejects_garbage() {
+	gpg -y link answer 'hello world' >/dev/null 2>&1 && fail "garbage accepted"
+	gpg -y link answer 'GPX-OK v1 x h 22x rtunnel 2224' >/dev/null 2>&1 && fail "bad port accepted"
+	gpg -y link answer 'GPX-OK v1 x h 22 rtunnel 2224;reboot' >/dev/null 2>&1 && fail "injection accepted"
+	assert_eq "$(uci_get gpguard.link.host)" ""
+}
+
+test_full_join_flow_with_hub() {
+	printf 'HUB_HOST=hub.example.org\nHUB_SSH_PORT=2222\n' >"$SB/hub.conf.in"
+	mkdir -p "$HUB_DIR" && cp "$SB/hub.conf.in" "$HUB_DIR/hub.conf"
+	: >"$LINK_KEY"
+	echo "ssh-ed25519 $KEY_B64 root@GL" >"$MOCK_OUT/dropbearkey"
+	req=$(gpg link request tbilisi hub.example.org:2222 | grep '^GPX-JOIN')
+	ans=$(hub add "$req" | grep '^GPX-OK')
+	assert_eq "$ans" "GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223"
+	gpg -y link answer "$ans" >/dev/null
+	assert_eq "$(uci_get gpguard.link.rport)" 2223
+}
+
+test_menu_shows_states_and_quits() {
+	out=$(printf 'q\n' | gpg)
+	assert_contains "$out" "1) Защита (kill switch)"
+	assert_contains "$out" "✗ выключена"
+	assert_contains "$out" "✗ обновления разрешены"
+	assert_contains "$out" "4) SSH-доступ через сервер    не настроен"
+}
+
+test_menu_noupdate_on_via_items() {
+	out=$(printf '2\n2\n\n0\nq\n' | gpg)
+	assert_eq "$(uci_get 'dhcp.@dnsmasq[0].address')" "/fw.gl-inet.com/ /dl.gl-inet.com/"
+	assert_contains "$out" "✓ обновления запрещены"
+}
+
+test_menu_survives_failing_action() {
+	# role node with unknown model -> die inside the item; menu must keep running
+	out=$(printf '3\n2\n\n0\nq\n' | gpg 2>&1)
+	assert_contains "$out" "не удалось определить модель"
+	assert_contains "$out" "4) Вернуть заводской mptun_tools"
+}
+
+test_menu_eof_exits_cleanly() {
+	printf '1\n' | gpg >/dev/null 2>&1 || fail "menu must exit 0 on end of input"
+}
