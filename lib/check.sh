@@ -3,11 +3,11 @@
 
 check_tunnel() {
 	if tunnel_up; then
-		ok "туннель mptun0 поднят"
+		ok "$(t ck_1)"
 		_exit=$(curl -s -m 10 --interface mptun0 https://ifconfig.me 2>/dev/null)
-		info "IP выхода через ноду: ${_exit:-не удалось узнать}"
+		info "$(t ck_2 "${_exit:-$(t ck_unknown)}")"
 	else
-		bad "туннель mptun0 НЕ поднят"
+		bad "$(t ck_3)"
 	fi
 }
 
@@ -16,47 +16,47 @@ check_lock1() {
 	for s in $(wan_forwardings); do
 		_n=$((_n + 1))
 		if [ "$(uci -q get "firewall.$s.enabled")" = 0 ]; then
-			ok "замок 1: $s ->wan выключен"
+			ok "$(t ck_4 "$s")"
 		else
-			bad "замок 1: $s ->wan ВКЛЮЧЁН (прямой выход открыт)"
+			bad "$(t ck_5 "$s")"
 		fi
 	done
-	[ "$_n" -gt 0 ] || ok "замок 1: правил lan->wan нет"
+	[ "$_n" -gt 0 ] || ok "$(t ck_6)"
 }
 
 check_lock2() {
 	if iptables -S KS_FWD 2>/dev/null | grep -q REJECT; then
-		ok "замок 2: цепочка KS_FWD загружена"
+		ok "$(t ck_7)"
 	else
-		bad "замок 2: KS_FWD НЕ загружен"
+		bad "$(t ck_8)"
 	fi
 	if [ "$(iptables -S FORWARD 2>/dev/null | grep -c KS_FWD)" -ge 2 ]; then
-		ok "замок 2: подключён к br-+ и wgserver"
+		ok "$(t ck_9)"
 	else
-		bad "замок 2: НЕ подключён к FORWARD"
+		bad "$(t ck_10)"
 	fi
 }
 
 check_dns_ipv6_upnp() {
 	if [ "$(iptables -t nat -S PREROUTING 2>/dev/null | grep -c 'to-ports 1553')" -ge 4 ]; then
-		ok "DNS-замок: все DNS клиентов -> 1553"
+		ok "$(t ck_11)"
 	else
-		bad "DNS-замок НЕ загружен"
+		bad "$(t ck_12)"
 	fi
 	if ip6tables -S FORWARD 2>/dev/null | grep -q 'br-+.*REJECT'; then
-		ok "IPv6 клиентам закрыт"
+		ok "$(t ck_13)"
 	else
-		bad "IPv6 клиентам НЕ закрыт"
+		bad "$(t ck_14)"
 	fi
-	if pgrep miniupnpd >/dev/null 2>&1; then bad "UPnP работает"; else ok "UPnP выключен"; fi
+	if pgrep miniupnpd >/dev/null 2>&1; then bad "$(t ck_15)"; else ok "$(t ck_16)"; fi
 }
 
 protect_status() {
-	head1 "Защита (kill switch)"
+	head1 "$(t ck_17)"
 	_id=$(goodpass_identity)
-	info "роль GoodPass: $_id"
+	info "$(t ck_18 "$_id")"
 	if [ "$_id" = primary ]; then
-		info "это нода: kill switch на ноде не нужен, проверки ниже можно не учитывать"
+		info "$(t ck_19)"
 	fi
 	check_tunnel
 	check_lock1

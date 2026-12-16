@@ -4,8 +4,10 @@
 # Install (one line, as a sudo user):
 #   sudo sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub)" gpx-hub install
 
-HUB_VERSION="0.5.0"
+HUB_VERSION="0.6.0"
 HUB_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub"
+HUB_LANG_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/lang"
+HUB_LANG_INST=${HUB_LANG_INST:-/usr/local/share/gpx-hub/lang}
 HUB_DIR=${HUB_DIR:-/etc/gpx-hub}
 HUB_BIN=${HUB_BIN:-/usr/local/bin/gpx-hub}
 HUB_KEYS=${HUB_KEYS:-/etc/ssh/rtunnel_keys}
@@ -19,9 +21,40 @@ HUB_SSH_PORT=22
 HUB_PORT_BASE=2223
 T=$(printf '\t')
 
+# ---- language (same catalogs as gpx: lang/<code>.sh, M_<key>) ----
+hub_lang_dir() {
+	_self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+	_d="$(dirname "$_self")/../lang"
+	if [ -f "$_d/ru.sh" ]; then echo "$_d"; else echo "$HUB_LANG_INST"; fi
+}
+hub_lang_pick() { # --lang > GPX_LANG > hub.conf HUB_LANG > locale
+	_l=${HUB_LANG_ARG:-${GPX_LANG:-$(sed -n 's/^HUB_LANG=//p' "$HUB_CONF" 2>/dev/null)}}
+	case "$_l" in ru | en | zh | es) echo "$_l"; return ;; esac
+	case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in ru* | be* | uk*) echo ru ;; zh*) echo zh ;; es*) echo es ;; *) echo en ;; esac
+}
+hub_lang_load() {
+	_ld=$(hub_lang_dir)
+	_l=$(hub_lang_pick)
+	[ -f "$_ld/ru.sh" ] || { printf 'ERROR language files missing in %s: run "gpx-hub install" again\n' "$_ld" >&2; exit 1; }
+	# shellcheck source=/dev/null
+	. "$_ld/ru.sh"
+	# shellcheck source=/dev/null
+	[ "$_l" = ru ] || [ ! -f "$_ld/en.sh" ] || . "$_ld/en.sh"
+	case "$_l" in zh | es)
+		# shellcheck source=/dev/null
+		[ -f "$_ld/$_l.sh" ] && . "$_ld/$_l.sh" ;;
+	esac
+}
+t() {
+	eval "_tf=\${M_$1-}"
+	shift
+	# shellcheck disable=SC2059 # the catalog value IS the format
+	printf "$_tf" "$@"
+}
+
 say() { printf '%s\n' "$*"; }
 die() { printf 'ERROR %s\n' "$*" >&2; exit 1; }
-need_root() { [ "${HUB_UID:-$(id -u)}" = 0 ] || die "нужен root: sudo gpx-hub ..."; }
+need_root() { [ "${HUB_UID:-$(id -u)}" = 0 ] || die "$(t hub_1)"; }
 load_conf() {
 	# shellcheck source=/dev/null
 	[ -f "$HUB_CONF" ] && . "$HUB_CONF"
@@ -48,20 +81,20 @@ hub_init() {
 	load_conf
 	mkdir -p "$HUB_DIR" && chmod 755 "$HUB_DIR"
 	touch "$HUB_NODES" && chmod 644 "$HUB_NODES"
-	say "Настройка сервера gpx-hub. Нужен адрес, по которому роутеры будут сюда подключаться."
-	ask "Публичный IP или имя этого сервера" "${HUB_HOST:-$(curl -s -m 5 https://ifconfig.me 2>/dev/null)}"
+	say "$(t hub_2)"
+	ask "$(t hub_3)" "${HUB_HOST:-$(curl -s -m 5 https://ifconfig.me 2>/dev/null)}"
 	HUB_HOST=$_a
-	ask "Порт SSH снаружи (если ПК за роутером провайдера — внешний проброшенный порт)" "$HUB_SSH_PORT"
+	ask "$(t hub_4)" "$HUB_SSH_PORT"
 	HUB_SSH_PORT=$_a
-	valid_port "$HUB_SSH_PORT" || die "порт должен быть числом"
-	case "$HUB_HOST" in "" | *[!A-Za-z0-9.-]*) die "адрес: только буквы, цифры, точки и '-'" ;; esac
+	valid_port "$HUB_SSH_PORT" || die "$(t ln_49)"
+	case "$HUB_HOST" in "" | *[!A-Za-z0-9.-]*) die "$(t hub_5)" ;; esac
 	printf 'HUB_HOST=%s\nHUB_SSH_PORT=%s\n' "$HUB_HOST" "$HUB_SSH_PORT" >"$HUB_CONF"
 	chmod 644 "$HUB_CONF"
 	id "$HUB_USER" >/dev/null 2>&1 || useradd -r -m -s /usr/sbin/nologin "$HUB_USER" || die "useradd"
 	touch "$HUB_KEYS" && chmod 644 "$HUB_KEYS"
 	hub_sshd_config
 	say ""
-	say "Готово. Дальше на роутере: gpx -> 4 -> шаг 1, а здесь: gpx-hub -> 2 (добавить роутер)."
+	say "$(t hub_6)"
 }
 
 hub_sshd_config() {
@@ -85,10 +118,25 @@ Match User $HUB_USER
     ClientAliveCountMax 3
 EOF
 	if sshd -t; then
-		systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || say "перезапустите sshd вручную"
+		systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || say "$(t hub_7)"
+		hub_sshd_autostart
 	else
 		rm -f "$HUB_SSHD_D/40-gpx-hub.conf"
-		die "sshd не принял настройку, файл убран. Версия OpenSSH ниже 8.2?"
+		die "$(t hub_8)"
+	fi
+}
+
+# Routers reconnect by themselves, but only if sshd comes up after a reboot of this server.
+# Ubuntu 22.10+ may start sshd through ssh.socket: either unit being enabled is enough.
+hub_sshd_autostart() {
+	command -v systemctl >/dev/null 2>&1 || { say "$(t hub_auto_unknown)"; return 0; }
+	for _u in ssh.socket ssh.service sshd.service; do
+		[ "$(systemctl is-enabled "$_u" 2>/dev/null)" = enabled ] && { say "$(t hub_auto_on "$_u")"; return 0; }
+	done
+	if systemctl enable ssh.service >/dev/null 2>&1 || systemctl enable sshd.service >/dev/null 2>&1; then
+		say "$(t hub_auto_enabled)"
+	else
+		say "$(t hub_auto_fail)"
 	fi
 }
 
@@ -97,57 +145,57 @@ EOF
 hub_add() {
 	need_root
 	load_conf
-	[ -n "$HUB_HOST" ] || die "сначала: gpx-hub init"
+	[ -n "$HUB_HOST" ] || die "$(t hub_9)"
 	set -f
 	# shellcheck disable=SC2086
 	set -- $1
 	set +f
-	[ "$1" = GPX-JOIN ] && [ "$2" = v1 ] && [ $# -ge 5 ] || die "это не запрос роутера (нужна строка: GPX-JOIN v1 ...)"
+	[ "$1" = GPX-JOIN ] && [ "$2" = v1 ] && [ $# -ge 5 ] || die "$(t hub_10)"
 	_n=$3 _kt=$4 _kb=$5
-	valid_name "$_n" || die "неверное имя '$_n'"
-	case "$_kt" in ssh-ed25519 | ssh-rsa | ecdsa-sha2-*) ;; *) die "неверный тип ключа" ;; esac
-	case "$_kb" in *[!A-Za-z0-9+/=]*) die "ключ повреждён при копировании" ;; esac
-	[ -z "$(node_port "$_n")" ] || die "роутер '$_n' уже есть (удалить: gpx-hub remove $_n)"
-	grep -qF " $_kb " "$HUB_KEYS" 2>/dev/null && die "этот ключ уже добавлен"
+	valid_name "$_n" || die "$(t hub_11 "$_n")"
+	case "$_kt" in ssh-ed25519 | ssh-rsa | ecdsa-sha2-*) ;; *) die "$(t hub_12)" ;; esac
+	case "$_kb" in *[!A-Za-z0-9+/=]*) die "$(t hub_13)" ;; esac
+	[ -z "$(node_port "$_n")" ] || die "$(t hub_14 "$_n" "$_n")"
+	grep -qF " $_kb " "$HUB_KEYS" 2>/dev/null && die "$(t hub_15)"
 	_p=$(next_port)
 	printf 'restrict,port-forwarding,permitlisten="%s",permitopen="127.0.0.1:*" %s %s gpx:%s\n' \
 		"$_p" "$_kt" "$_kb" "$_n" >>"$HUB_KEYS"
 	printf '%s\t%s\t%s\n' "$_n" "$_p" "$(date +%F)" >>"$HUB_NODES"
-	say "Роутер '$_n' добавлен, порт $_p. Вставьте на роутере (gpx -> 4 -> шаг 2) строку:"
+	say "$(t hub_16 "$_n" "$_p")"
 	say ""
 	say "GPX-OK v1 $_n $HUB_HOST $HUB_SSH_PORT $HUB_USER $_p"
 	say ""
-	say "Подключиться, когда туннель поднимется: gpx-hub ssh $_n"
+	say "$(t hub_17 "$_n")"
 }
 
 # print the GPX-OK answer again for a router that is already on this server
 hub_show() {
 	load_conf
-	valid_name "$1" || die "использование: gpx-hub show ИМЯ"
+	valid_name "$1" || die "$(t hub_18)"
 	_p=$(node_port "$1")
-	[ -n "$_p" ] || die "нет роутера '$1'"
+	[ -n "$_p" ] || die "$(t hub_19 "$1")"
 	say "GPX-OK v1 $1 $HUB_HOST $HUB_SSH_PORT $HUB_USER $_p"
 }
 
 # register a router that already has a key in $HUB_KEYS (set up by hand earlier)
 hub_import() {
 	need_root
-	valid_name "$1" && valid_port "$2" || die "использование: gpx-hub import ИМЯ ПОРТ"
-	[ -z "$(node_port "$1")" ] || die "'$1' уже есть"
+	valid_name "$1" && valid_port "$2" || die "$(t hub_20)"
+	[ -z "$(node_port "$1")" ] || die "$(t hub_21 "$1")"
 	mkdir -p "$HUB_DIR"
 	printf '%s\t%s\t%s\n' "$1" "$2" "import" >>"$HUB_NODES"
-	say "'$1' -> порт $2 внесён в список"
+	say "$(t hub_22 "$1" "$2")"
 }
 
 hub_remove() {
 	need_root
-	valid_name "$1" || die "неверное имя"
-	[ -n "$(node_port "$1")" ] || die "нет роутера '$1'"
+	valid_name "$1" || die "$(t hub_23)"
+	[ -n "$(node_port "$1")" ] || die "$(t hub_19 "$1")"
 	{ grep -v " gpx:$1\$" "$HUB_KEYS" || true; } >"$HUB_KEYS.tmp"
 	cat "$HUB_KEYS.tmp" >"$HUB_KEYS"
 	rm -f "$HUB_KEYS.tmp"
 	awk -F"$T" -v n="$1" '$1!=n' "$HUB_NODES" >"$HUB_NODES.tmp" && mv "$HUB_NODES.tmp" "$HUB_NODES"
-	say "'$1' удалён (ключ больше не пускается)"
+	say "$(t hub_24 "$1")"
 }
 
 hub_list_raw() {
@@ -173,7 +221,7 @@ hub_unnamed_ports() {
 
 hub_list() {
 	[ "$1" = --raw ] && { hub_list_raw; return; }
-	printf '%-3s %-20s %-6s %-9s %s\n' "#" "ИМЯ" "ПОРТ" "СТАТУС" "ДОБАВЛЕН"
+	printf '%-3s %-20s %-6s %-9s %s\n' "#" "$(t hub_25)" "$(t hub_26)" "$(t hub_27)" "$(t hub_28)"
 	_i=0
 	while IFS="$T" read -r _n _p _d; do
 		[ -n "$_n" ] || continue
@@ -183,19 +231,19 @@ hub_list() {
 	done <"$HUB_NODES" 2>/dev/null
 	for _p in $(hub_unnamed_ports); do
 		_i=$((_i + 1))
-		printf '%-3s %-20s %-6s %-9s %s\n' "$_i" "port-$_p" "$_p" "✓ online" "без имени: gpx-hub import ИМЯ $_p"
+		printf '%-3s %-20s %-6s %-9s %s\n' "$_i" "port-$_p" "$_p" "✓ online" "$(t hub_29 "$_p")"
 	done
-	[ "$_i" -gt 0 ] || say "(пусто: добавьте роутер)"
+	[ "$_i" -gt 0 ] || say "$(t hub_30)"
 	_u=$(grep -c -v ' gpx:[a-z0-9-]*$' "$HUB_KEYS" 2>/dev/null)
-	[ "${_u:-0}" -gt 0 ] && say "ключей без имени (настроены вручную): $_u — внести в список: gpx-hub import ИМЯ ПОРТ"
+	[ "${_u:-0}" -gt 0 ] && say "$(t hub_31 "$_u")"
 	return 0
 }
 
 hub_ssh() {
-	valid_name "$1" || die "использование: gpx-hub ssh ИМЯ"
+	valid_name "$1" || die "$(t hub_32)"
 	_p=$(node_port "$1")
-	[ -n "$_p" ] || die "нет роутера '$1' (список: gpx-hub list)"
-	port_online "$_p" || die "'$1' сейчас offline (туннель не поднят)"
+	[ -n "$_p" ] || die "$(t hub_33 "$1")"
+	port_online "$_p" || die "$(t hub_34 "$1")"
 	exec ssh -o "HostKeyAlias=gpx-$1" -p "$_p" "${2:-root}@127.0.0.1"
 }
 
@@ -203,7 +251,7 @@ hub_ssh() {
 hub_sshconfig() {
 	load_conf
 	_me=${SUDO_USER:-$(id -un)}
-	say "# Добавьте в ~/.ssh/config на ВАШЕМ ПК. Тогда вход: ssh gpx-ИМЯ"
+	say "$(t hub_35)"
 	say "Host gpx-hub"
 	say "    HostName $HUB_HOST"
 	say "    Port $HUB_SSH_PORT"
@@ -220,74 +268,83 @@ hub_sshconfig() {
 	done <"$HUB_NODES" 2>/dev/null
 }
 
+# language files next to the installed gpx-hub (copied from this checkout or downloaded)
+hub_install_lang() {
+	mkdir -p "$HUB_LANG_INST"
+	_src=$(hub_lang_dir)
+	for _l in ru en zh es; do
+		if [ "$_src" != "$HUB_LANG_INST" ] && [ -f "$_src/$_l.sh" ]; then
+			cp "$_src/$_l.sh" "$HUB_LANG_INST/$_l.sh"
+		else
+			curl -fsSL -m 60 "$HUB_LANG_URL/$_l.sh" -o "$HUB_LANG_INST/$_l.sh.tmp" &&
+				sh -n "$HUB_LANG_INST/$_l.sh.tmp" && mv "$HUB_LANG_INST/$_l.sh.tmp" "$HUB_LANG_INST/$_l.sh"
+		fi
+	done
+	chmod 644 "$HUB_LANG_INST"/*.sh 2>/dev/null
+	return 0
+}
+
 hub_install() {
 	need_root
 	if [ -f "$0" ] && grep -q 'gpx-hub: meeting point' "$0" 2>/dev/null; then
 		cp "$0" "$HUB_BIN"
 	else
-		curl -fsSL -m 60 "$HUB_URL" -o "$HUB_BIN" || die "не скачалось"
+		curl -fsSL -m 60 "$HUB_URL" -o "$HUB_BIN" || die "$(t hub_36)"
 	fi
 	chmod 755 "$HUB_BIN"
-	say "Установлено: $HUB_BIN"
+	hub_install_lang
+	say "$(t hub_37 "$HUB_BIN")"
 	[ -f "$HUB_CONF" ] || hub_init
-	say "Меню: sudo gpx-hub"
+	say "$(t hub_38)"
 }
 
 hub_menu() {
 	while :; do
 		[ -t 1 ] && printf '\033[H\033[2J'
 		load_conf
-		say " gpx-hub $HUB_VERSION — сервер ${HUB_HOST:-не настроен}:$HUB_SSH_PORT"
+		say "$(t hub_39 "$HUB_VERSION" "${HUB_HOST:-$(t mn_11)}" "$HUB_SSH_PORT")"
 		say "─────────────────────────────────────────────"
 		hub_list
 		say ""
-		say "  1) Подключиться к роутеру"
-		say "  2) Добавить роутер (вставить запрос GPX-JOIN)"
-		say "  3) Удалить роутер"
-		say "  4) Настройки для ~/.ssh/config другого ПК"
-		say "  5) Внести вручную настроенный роутер (import)"
-		say "  6) Первичная настройка сервера"
-		say "  h) Справка   q) Выход"
-		printf '\nВыбор: '
+		say "$(t hub_40)"
+		say "$(t hub_41)"
+		say "$(t hub_42)"
+		say "$(t hub_43)"
+		say "$(t hub_44)"
+		say "$(t hub_45)"
+		say "$(t mn_24)"
+		printf "$M_hub_46"
 		read -r _c || _c=q
 		case "$_c" in
-		1) ask "Имя роутера" ""; (hub_ssh "$_a") ;;
-		2) say "Вставьте строку с роутера (GPX-JOIN v1 ...):"; read -r _j || _j=""; (hub_add "$_j") ;;
-		3) ask "Имя роутера для удаления" ""; (hub_remove "$_a") ;;
+		1) ask "$(t hub_47)" ""; (hub_ssh "$_a") ;;
+		2) say "$(t hub_48)"; read -r _j || _j=""; (hub_add "$_j") ;;
+		3) ask "$(t hub_49)" ""; (hub_remove "$_a") ;;
 		4) hub_sshconfig ;;
-		5) ask "Имя" ""; _nm=$_a; ask "Порт" ""; (hub_import "$_nm" "$_a") ;;
+		5) ask "$(t hub_50)" ""; _nm=$_a; ask "$(t hub_51)" ""; (hub_import "$_nm" "$_a") ;;
 		6) (hub_init) ;;
 		h | H | '?') usage ;;
 		q | Q | 0) break ;;
 		esac
-		printf '\nEnter — дальше '
+		printf "$M_hub_52"
 		read -r _x || break
 	done
 }
 
 usage() {
-	cat <<'EOF'
-gpx-hub — сервер-посредник для SSH к роутерам gpx
-
-  gpx-hub                      меню
-  gpx-hub install              установить и настроить (один раз)
-  gpx-hub init                 настроить сервер заново (адрес, порт, sshd)
-  gpx-hub add 'GPX-JOIN v1 ...'   добавить роутер, выдаёт ответ GPX-OK
-  gpx-hub list                 список роутеров: имя, порт, online/offline
-  gpx-hub ssh ИМЯ [польз.]     зайти на роутер
-  gpx-hub remove ИМЯ           удалить роутер (его ключ больше не пускается)
-  gpx-hub import ИМЯ ПОРТ      внести в список роутер, настроенный вручную
-  gpx-hub show ИМЯ             снова показать ответ GPX-OK для роутера
-  gpx-hub sshconfig            блоки для ~/.ssh/config другого ПК (ssh gpx-ИМЯ)
-  gpx-hub version | help
-
-Как это работает: каждый роутер держит сюда обратный SSH-туннель на своём порту
-(пользователь rtunnel: без shell и пароля, только туннель на свой порт).
-Отсюда вход на роутер: ssh -p ПОРТ root@127.0.0.1 — это и делает "gpx-hub ssh ИМЯ".
-EOF
+	printf '%s\n' "$M_hub_txt_1"
 }
 
 main() {
+	if [ "$1" = --lang ]; then
+		HUB_LANG_ARG=$2
+		shift 2
+	fi
+	if [ "$1" = install ] && [ ! -f "$(hub_lang_dir)/ru.sh" ]; then
+		# running from curl: fetch the language files first
+		HUB_LANG_INST=${HUB_LANG_INST:-/usr/local/share/gpx-hub/lang}
+		[ "${HUB_UID:-$(id -u)}" = 0 ] && hub_install_lang
+	fi
+	hub_lang_load
 	_c=${1:-menu}
 	[ $# -gt 0 ] && shift
 	case "$_c" in

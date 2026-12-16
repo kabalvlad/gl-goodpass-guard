@@ -2,18 +2,21 @@
 # gpx installer / updater — one line on ANY device (GL.iNet router, user PC, VPS):
 #   sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)"
 # A fixed version (git tag):
-#   sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)" - v0.5.0
+#   sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)" - v0.6.0
 # Installs the tool only. It does NOT turn any protection on or off.
-# Then it starts gpx, which asks once: router / user computer / server.
+# Then it starts gpx, which asks once: language, then router / user computer / server.
 
 REPO=${GPG_REPO:-kabalvlad/gl-goodpass-guard}
 REF=${1:-main}
 
 fail() { printf 'ERROR %s\n' "$*" >&2; exit 1; }
-command -v curl >/dev/null || fail "нет curl"
+# The language is chosen in gpx after installing; here: Russian for a Russian locale, else English.
+case "${GPX_LANG:-${LC_ALL:-${LANG:-}}}" in ru*) IL=ru ;; *) IL=en ;; esac
+m() { if [ "$IL" = ru ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+command -v curl >/dev/null || fail "$(m 'нет curl' 'curl not found')"
 
 if [ -f /etc/openwrt_release ]; then
-	[ "$(id -u)" = 0 ] || fail "на роутере запускайте под root"
+	[ "$(id -u)" = 0 ] || fail "$(m 'на роутере запускайте под root' 'on the router run as root')"
 	DEST=${GPG_DEST:-/etc/gpguard}
 	BINDIR=/usr/bin
 elif [ "$(id -u)" = 0 ]; then
@@ -27,25 +30,25 @@ fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/gpx.XXXXXX") || fail "mktemp"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-echo "Скачиваю $REPO ($REF)..."
+echo "$(m 'Скачиваю' 'Downloading') $REPO ($REF)..."
 curl -fsSL -m 60 "https://codeload.github.com/$REPO/tar.gz/$REF" -o "$tmp/src.tgz" ||
-	fail "не скачалось. Есть интернет? Правильная версия '$REF'?"
-tar -xzf "$tmp/src.tgz" -C "$tmp" || fail "архив повреждён"
+	fail "$(m "не скачалось. Есть интернет? Правильная версия '$REF'?" "download failed. Internet up? Is '$REF' a valid version?")"
+tar -xzf "$tmp/src.tgz" -C "$tmp" || fail "$(m 'архив повреждён' 'archive is damaged')"
 src=$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -1)
-[ -f "$src/gpguard" ] && [ -d "$src/lib" ] || fail "в архиве нет gpx"
-for f in "$src/gpguard" "$src"/lib/*.sh "$src/hub/gpx-hub"; do sh -n "$f" || fail "синтаксическая ошибка в $f"; done
+[ -f "$src/gpguard" ] && [ -d "$src/lib" ] || fail "$(m 'в архиве нет gpx' 'no gpx in the archive')"
+for f in "$src/gpguard" "$src"/lib/*.sh "$src"/lang/*.sh "$src/hub/gpx-hub"; do sh -n "$f" || fail "$(m 'синтаксическая ошибка в' 'syntax error in') $f"; done
 
 # Stage, then swap: a full disk cannot leave a half-copied install. Data files in $DEST stay.
-mkdir -p "$DEST" "$BINDIR" || fail "нет доступа к $DEST"
+mkdir -p "$DEST" "$BINDIR" || fail "$(m 'нет доступа к' 'no access to') $DEST"
 stage="$DEST/.new"
 rm -rf "${stage:?}"
 mkdir -p "$stage" &&
-	cp -R "$src/lib" "$src/files" "$src/hub" "$stage/" &&
+	cp -R "$src/lib" "$src/lang" "$src/files" "$src/hub" "$stage/" &&
 	cp "$src/gpguard" "$stage/gpguard" ||
-	{ rm -rf "${stage:?}"; fail "не хватило места, старая версия не тронута"; }
+	{ rm -rf "${stage:?}"; fail "$(m 'не хватило места, старая версия не тронута' 'not enough space, the old version is untouched')"; }
 chmod +x "$stage/gpguard" "$stage/hub/gpx-hub"
-rm -rf "${DEST:?}/lib" "${DEST:?}/files" "${DEST:?}/hub"
-mv "$stage/lib" "$stage/files" "$stage/hub" "$DEST/"
+rm -rf "${DEST:?}/lib" "${DEST:?}/lang" "${DEST:?}/files" "${DEST:?}/hub"
+mv "$stage/lib" "$stage/lang" "$stage/files" "$stage/hub" "$DEST/"
 mv "$stage/gpguard" "$DEST/gpguard"
 rm -rf "${stage:?}"
 ln -sf "$DEST/gpguard" "$BINDIR/gpx"
@@ -62,14 +65,14 @@ if [ -f /etc/openwrt_release ]; then
 fi
 
 echo ""
-echo "Установлено: $("$DEST/gpguard" version) -> $BINDIR/gpx"
+echo "$(m 'Установлено' 'Installed'): $("$DEST/gpguard" version) -> $BINDIR/gpx"
 case ":$PATH:" in *":$BINDIR:"*) ;; *)
-	echo "Папки $BINDIR нет в PATH. Добавьте:  echo 'export PATH=\"$BINDIR:\$PATH\"' >> ~/.profile"
-	echo "или запускайте полным путём: $BINDIR/gpx" ;;
+	echo "$BINDIR $(m 'нет в PATH. Добавьте' 'is not in PATH. Add it'):  echo 'export PATH=\"$BINDIR:\$PATH\"' >> ~/.profile"
+	echo "$(m 'или запускайте полным путём' 'or run with the full path'): $BINDIR/gpx" ;;
 esac
 
 # Start the menu right away (first run asks: router / computer / server).
 if [ -t 0 ] && [ -t 1 ] && [ -z "$GPX_NO_START" ]; then
 	exec "$DEST/gpguard"
 fi
-echo "Запуск: gpx        Справка: gpx help"
+echo "$(m 'Запуск: gpx        Справка: gpx help' 'Start: gpx        Help: gpx help')"

@@ -75,11 +75,11 @@ ks_install() {
 protect_on() {
 	need_root
 	if [ "$(goodpass_identity)" = primary ] && [ "$FORCE" != 1 ]; then
-		die "этот роутер — НОДА GoodPass (primary). Kill switch ставится только на клиента. Обойти: --force"
+		die "$(t pr_1)"
 	fi
-	tunnel_up || warn "туннель mptun0 сейчас НЕ поднят: после включения у устройств пропадёт интернет, пока GoodPass не заработает"
-	say "Будет: закрыт прямой выход lan->wan, выключены IPv6 и UPnP, установлен $KS_FILE (замок 2 + DNS-замок)."
-	confirm "Включить защиту?" || return 1
+	tunnel_up || warn "$(t pr_2)"
+	say "$(t pr_3 "$KS_FILE")"
+	confirm "$(t pr_4)" || return 1
 	lock1_close
 	ipv6_off
 	upnp_off
@@ -92,9 +92,9 @@ protect_on() {
 
 protect_off() {
 	need_root
-	say "Будет: снят замок 2 и DNS-замок, открыт прямой выход lan->wan. IPv6 и UPnP останутся выключенными."
-	warn "после этого устройства смогут выходить в интернет МИМО туннеля"
-	confirm "Выключить защиту?" || return 1
+	say "$(t pr_5)"
+	warn "$(t pr_6)"
+	confirm "$(t pr_7)" || return 1
 	run uci -q delete firewall.killswitch
 	lock1_open
 	backup_file "$KS_FILE"
@@ -107,24 +107,24 @@ protect_off() {
 # Older setups keep the same rules in other files: report, never touch.
 legacy_protect_report() {
 	if [ -f /etc/firewall.dns_lock ]; then
-		info "найден старый файл /etc/firewall.dns_lock (DNS-замок старой версии)"
+		info "$(t pr_8)"
 	fi
 	if grep -qE 'KS_FWD|mptun0' /etc/firewall.user 2>/dev/null; then
-		info "в /etc/firewall.user есть правила KS_FWD/mptun0 (старая версия настройки)"
+		info "$(t pr_9)"
 	fi
 }
 
 ks_file_report() {
 	if [ ! -f "$KS_FILE" ]; then
-		bad "файл $KS_FILE отсутствует"
+		bad "$(t pr_10 "$KS_FILE")"
 	elif cmp -s "$KS_SRC" "$KS_FILE"; then
-		ok "файл $KS_FILE совпадает с версией gpguard"
+		ok "$(t pr_11 "$KS_FILE")"
 	else
-		warn "файл $KS_FILE есть, но отличается от версии gpguard (своя правка?)"
+		warn "$(t pr_12 "$KS_FILE")"
 	fi
 	if [ "$(uci -q get firewall.killswitch.path)" = "$KS_FILE" ]; then
-		ok "автозапуск: firewall.killswitch -> $KS_FILE"
+		ok "$(t pr_13 "$KS_FILE")"
 	else
-		bad "автозапуск firewall.killswitch не настроен"
+		bad "$(t pr_14)"
 	fi
 }

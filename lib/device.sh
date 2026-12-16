@@ -13,38 +13,38 @@ dev_file() {
 dev_get() { cat "$(dev_file)" 2>/dev/null; }
 
 dev_set() {
-	case "$1" in router | pc | server) ;; *) die "тип устройства: router, pc или server" ;; esac
+	case "$1" in router | pc | server) ;; *) die "$(t dev_1)" ;; esac
 	if [ "$1" = router ] && ! is_openwrt; then
-		warn "это не роутер OpenWrt/GL.iNet: пункты роутера здесь работать не будут"
+		warn "$(t dev_2)"
 	fi
 	if [ "$1" != router ] && is_openwrt; then
-		warn "это роутер: меню компьютера/сервера на нём обычно не нужно"
+		warn "$(t dev_3)"
 	fi
 	mkdir -p "$(dirname "$(dev_file)")"
 	echo "$1" >"$(dev_file)"
-	say "Тип устройства: $(dev_label "$1") (сменить: gpx device или пункт меню)"
+	say "$(t dev_4 "$(dev_label "$1")")"
 }
 
 dev_label() {
 	case "$1" in
-	router) printf 'роутер (модем)' ;;
-	pc) printf 'компьютер пользователя' ;;
-	server) printf 'сервер-посредник (VPS или ПК с белым IP)' ;;
-	*) printf 'не выбран' ;;
+	router) printf "$M_dev_5" ;;
+	pc) printf "$M_dev_6" ;;
+	server) printf "$M_dev_7" ;;
+	*) printf "$M_dev_8" ;;
 	esac
 }
 
 dev_choose() {
 	ui_init
-	ui_title "gpx $GPG_VERSION — что это за устройство?"
+	ui_title "$(t dev_9 "$GPG_VERSION")"
 	_sug=pc
 	is_openwrt && _sug=router
-	say "  1) Роутер (модем GL.iNet)          — защита, обновления, туннель к серверу"
-	say "  2) Компьютер пользователя          — заходить на роутеры по SSH, проверять связь"
-	say "  3) Сервер-посредник                — VPS или ПК с белым IP: через него связываются все"
+	say "$(t dev_10)"
+	say "$(t dev_11)"
+	say "$(t dev_12)"
 	say ""
-	say "  Подсказка: похоже, это $(dev_label "$_sug")."
-	ui_read "Выбор [1/2/3]:"
+	say "$(t dev_13 "$(dev_label "$_sug")")"
+	ui_read "$(t dev_14)"
 	case "$UI_IN" in
 	1) dev_set router ;;
 	2) dev_set pc ;;
@@ -56,6 +56,7 @@ dev_choose() {
 
 # Entry point of the interactive mode.
 menu_start() {
+	[ -n "$GPX_LANG" ] || [ -n "$(lang_saved)" ] || lang_choose || return 0
 	[ -n "$(dev_get)" ] || dev_choose || return 0
 	while :; do
 		case "$(dev_get)" in
@@ -70,6 +71,6 @@ menu_start() {
 }
 
 menu_switch_device() {
-	say "Сейчас: $(dev_label "$(dev_get)")"
+	say "$(t dev_15 "$(dev_label "$(dev_get)")")"
 	dev_choose && GPX_SWITCH=1
 }

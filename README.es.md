@@ -30,7 +30,7 @@ Router (terminal SSH o GoodCloud → Terminal), ordenador o VPS — el mismo com
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)"
 ```
 
-Tras la instalación, gpx pregunta **una sola vez** qué tipo de dispositivo es y recuerda la respuesta:
+Tras la instalación, gpx pregunta **una sola vez** el idioma de la interfaz (Русский, English, 中文, Español), luego qué tipo de dispositivo es, y recuerda las respuestas:
 
 ```
   1) Router (módem GL.iNet)       — protección, actualizaciones, túnel al servidor
@@ -38,13 +38,12 @@ Tras la instalación, gpx pregunta **una sola vez** qué tipo de dispositivo es 
   3) Servidor intermedio          — VPS o PC con IP pública que conecta a todos
 ```
 
-Después basta con ejecutar `gpx`. El tipo se cambia desde el menú o con `gpx device router|pc|server`.
+Después basta con ejecutar `gpx`. El tipo se cambia desde el menú o con `gpx device router|pc|server`; el idioma, con la opción «Idioma» o `gpx lang ru|en|zh|es`.
 
 - La instalación **no cambia nada**: la protección, el bloqueo de actualizaciones y los túneles los activas tú.
+- **Arranque automático.** En un router el túnel y la protección vuelven solos tras reiniciar. En el servidor gpx activa el arranque automático de sshd, así que los routers se reconectan solos. En el ordenador no arranca nada: el menú solo sirve para ver y entrar.
 - En un router se instala en `/etc/gpguard` y sobrevive a reinicios y actualizaciones de firmware. En un ordenador se instala en `~/.local/share/gpx`, sin root.
 - Actualizar: opción del menú «Actualizar gpx» o `gpx update`.
-
-> La interfaz del programa está en ruso.
 
 ---
 
@@ -117,7 +116,7 @@ Todo lo que cambia la protección, el rol o el acceso primero indica qué va a c
 
 ## Seguridad
 
-- El instalador descarga el código de GitHub por HTTPS y lo ejecuta. No hay firma. Fija una etiqueta para tener la misma versión en todas partes: `sh -c "$(curl -fsSL .../install.sh)" - v0.5.0`.
+- El instalador descarga el código de GitHub por HTTPS y lo ejecuta. No hay firma. Fija una etiqueta para tener la misma versión en todas partes: `sh -c "$(curl -fsSL .../install.sh)" - v0.6.0`.
 - En el servidor cada router tiene su propia clave y su propio puerto (`restrict,port-forwarding,permitlisten="PUERTO"`), así que no puede ocupar el puerto de otro. `rtunnel` no tiene shell ni contraseña.
 - El router acepta la clave del servidor en la primera conexión, igual que `ssh`. Conéctate la primera vez cuando estés seguro de que la dirección es tu servidor.
 - La clave del router `/etc/gpguard/id_dropbear` acaba en las copias de seguridad de su configuración. Si una copia se filtra: `gpx-hub remove NOMBRE` y vuelve a conectar el router.

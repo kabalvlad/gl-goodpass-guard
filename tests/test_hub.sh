@@ -107,3 +107,20 @@ test_hub_show_repeats_answer() {
 	hub show nobody >/dev/null 2>&1 && fail "unknown router shown"
 	return 0
 }
+
+test_hub_init_enables_sshd_autostart() {
+	echo disabled >"$MOCK_OUT/$(mock_key systemctl is-enabled ssh.socket)"
+	echo disabled >"$MOCK_OUT/$(mock_key systemctl is-enabled ssh.service)"
+	echo disabled >"$MOCK_OUT/$(mock_key systemctl is-enabled sshd.service)"
+	out=$(printf 'hub.example.org\n22\n' | hub init 2>&1)
+	grep -q '^systemctl enable ssh.service' "$MOCK_LOG" || fail "sshd autostart not enabled"
+	assert_contains "$out" "теперь включён"
+}
+
+test_hub_init_keeps_socket_activation() {
+	echo enabled >"$MOCK_OUT/$(mock_key systemctl is-enabled ssh.socket)"
+	out=$(printf 'hub.example.org\n22\n' | hub init 2>&1)
+	assert_contains "$out" "включён (ssh.socket)"
+	grep -q '^systemctl enable' "$MOCK_LOG" && fail "touched socket-activated sshd"
+	return 0
+}

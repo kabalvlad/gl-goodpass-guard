@@ -14,18 +14,18 @@ st_warn() { printf '%s! %s%s' "$C_Y" "$1" "$C_0"; }
 ui_clear() { [ -t 1 ] && printf '\033[H\033[2J'; return 0; }
 ui_line()  { say "─────────────────────────────────────────────"; }
 ui_title() { ui_clear; printf '%s %s%s\n' "$C_B" "$1" "$C_0"; ui_line; }
-ui_read()  { printf '\n%s ' "${1:-Выбор:}"; read -r UI_IN || UI_IN=q; }
-ui_pause() { printf '\nEnter — назад '; read -r _ui_x || true; }
+ui_read()  { printf '\n%s ' "${1:-$(t ui_choice)}"; read -r UI_IN || UI_IN=q; }
+ui_pause() { printf "$M_mn_1"; read -r _ui_x || true; }
 ui_do()    { say ""; ( "$@" ); ui_pause; } # subshell: "die" must not close the menu
 
 # ---- one-line states for the main screen (fast, no network) ----
 
 qs_protect() {
 	case "$(protect_state)" in
-	node) printf 'нода: не нужна' ;;
-	on) st_on "включена" ;;
-	off) st_off "выключена" ;;
-	*) st_warn "частично (откройте пункт)" ;;
+	node) printf "$M_mn_2" ;;
+	on) st_on "$(t mn_3)" ;;
+	off) st_off "$(t mn_4)" ;;
+	*) st_warn "$(t mn_5)" ;;
 	esac
 }
 
@@ -52,45 +52,46 @@ router_summary() {
 		"$(goodpass_identity)" "$(protect_state)" "$_nu"
 }
 
-qs_noupdate() { if nu_all_listed; then st_on "обновления запрещены"; else st_off "обновления разрешены"; fi; }
+qs_noupdate() { if nu_all_listed; then st_on "$(t mn_6)"; else st_off "$(t mn_7)"; fi; }
 
 qs_role() {
 	case "$(goodpass_identity)" in
-	primary) printf 'нода (выход)' ;;
-	secondary) printf 'клиент' ;;
-	*) printf 'GoodPass не настроен' ;;
+	primary) printf "$M_mn_8" ;;
+	secondary) printf "$M_mn_9" ;;
+	*) printf "$M_mn_10" ;;
 	esac
 }
 
 qs_link() {
 	_h=$(gcfg_get link.host)
-	if [ -z "$_h" ]; then printf 'не настроен'
+	if [ -z "$_h" ]; then printf "$M_mn_11"
 	else
 		_all=0 _up=0
 		for _s in $(link_slots); do
 			_all=$((_all + 1))
 			link_running_to "$(gcfg_get "$_s.host")" && _up=$((_up + 1))
 		done
-		if [ "$_all" -le 1 ] && [ "$_up" = 1 ]; then st_on "online ($(gcfg_get link.name), порт $(gcfg_get link.rport))"
-		elif [ "$_all" -gt 1 ] && [ "$_up" = "$_all" ]; then st_on "online ($(gcfg_get link.name), оба пути)"
-		elif [ "$_up" -gt 0 ]; then st_warn "online ($(gcfg_get link.name), путей $_up из $_all)"
-		else st_off "не работает ($(gcfg_get link.name))"; fi
+		if [ "$_all" -le 1 ] && [ "$_up" = 1 ]; then st_on "$(t mn_12 "$(gcfg_get link.name)" "$(gcfg_get link.rport)")"
+		elif [ "$_all" -gt 1 ] && [ "$_up" = "$_all" ]; then st_on "$(t mn_13 "$(gcfg_get link.name)")"
+		elif [ "$_up" -gt 0 ]; then st_warn "$(t mn_14 "$(gcfg_get link.name)" "$_up" "$_all")"
+		else st_off "$(t mn_15 "$(gcfg_get link.name)")"; fi
 	fi
 }
 
 menu_main() {
 	ui_init
 	while :; do
-		ui_title "gpx $GPG_VERSION — $(cat "$HW_MODEL_FILE" 2>/dev/null || hostname), прошивка $(cat /etc/glversion 2>/dev/null || echo ?)"
-		say "  1) Защита (kill switch)       $(qs_protect)"
-		say "  2) Запрет обновлений          $(qs_noupdate)"
-		say "  3) Роль GoodPass              $(qs_role)"
-		say "  4) SSH-доступ через сервер    $(qs_link)"
-		say "  5) Полная проверка всего"
-		say "  6) Обновить gpx"
-		say "  7) Сменить тип устройства"
+		ui_title "$(t mn_16 "$GPG_VERSION" "$(cat "$HW_MODEL_FILE" 2>/dev/null || hostname)" "$(cat /etc/glversion 2>/dev/null || echo ?)")"
+		say "$(t mn_17 "$(qs_protect)")"
+		say "$(t mn_18 "$(qs_noupdate)")"
+		say "$(t mn_19 "$(qs_role)")"
+		say "$(t mn_20 "$(qs_link)")"
+		say "$(t mn_21)"
+		say "$(t mn_22)"
+		say "$(t mn_23)"
+		say "$(t lang_item 8)"
 		say ""
-		say "  h) Справка   q) Выход"
+		say "$(t mn_24)"
 		ui_read
 		case "$UI_IN" in
 		1) menu_protect ;;
@@ -100,6 +101,7 @@ menu_main() {
 		5) ui_do cmd_status ;;
 		6) ui_do cmd_update ;;
 		7) menu_switch_device; [ "$GPX_SWITCH" = 1 ] && break ;;
+		8) lang_choose ;;
 		h | H | '?') ui_do help_full ;;
 		q | Q | 0 | exit) break ;;
 		esac
@@ -109,15 +111,15 @@ menu_main() {
 
 menu_protect() {
 	while :; do
-		ui_title "1. Защита (kill switch)   $(qs_protect)"
-		say "  1) Подробная проверка"
-		say "  2) Включить защиту"
-		say "  3) Выключить защиту"
-		say "  4) Живой тест: виртуальный клиент (выключите GoodPass -> должно быть НЕТ ИНТЕРНЕТА)"
-		say "  5) Убрать виртуального клиента"
-		say "  6) Трафик реальных устройств за 60 с: туннель / в обход"
+		ui_title "$(t mn_25 "$(qs_protect)")"
+		say "$(t mn_26)"
+		say "$(t mn_27)"
+		say "$(t mn_28)"
+		say "$(t mn_29)"
+		say "$(t mn_30)"
+		say "$(t mn_31)"
 		say ""
-		say "  0) Назад"
+		say "$(t mn_32)"
 		ui_read
 		case "$UI_IN" in
 		1) ui_do protect_status ;;
@@ -133,13 +135,13 @@ menu_protect() {
 
 menu_noupdate() {
 	while :; do
-		ui_title "2. Запрет обновлений   $(qs_noupdate)"
-		say "  1) Проверить (адрес, ping, https)"
-		say "  2) Запретить обновления"
-		say "  3) Разрешить обновления"
-		say "  4) Перейти со старого /etc/noupdate.sh"
+		ui_title "$(t mn_33 "$(qs_noupdate)")"
+		say "$(t mn_34)"
+		say "$(t mn_35)"
+		say "$(t mn_36)"
+		say "$(t mn_37)"
 		say ""
-		say "  0) Назад"
+		say "$(t mn_32)"
 		ui_read
 		case "$UI_IN" in
 		1) ui_do noupdate_status ;;
@@ -153,13 +155,13 @@ menu_noupdate() {
 
 menu_role() {
 	while :; do
-		ui_title "3. Роль GoodPass   $(qs_role)"
-		say "  1) Подробно"
-		say "  2) Сделать нодой (до настройки GoodPass)"
-		say "  3) Сделать клиентом"
-		say "  4) Вернуть заводской mptun_tools"
+		ui_title "$(t mn_38 "$(qs_role)")"
+		say "$(t mn_39)"
+		say "$(t mn_40)"
+		say "$(t mn_41)"
+		say "$(t mn_42)"
 		say ""
-		say "  0) Назад"
+		say "$(t mn_32)"
 		ui_read
 		case "$UI_IN" in
 		1) ui_do role_status ;;
@@ -173,18 +175,18 @@ menu_role() {
 
 menu_link() {
 	while :; do
-		ui_title "4. SSH-доступ через сервер   $(qs_link)"
-		say "  Подключение к серверу gpx-hub (ПК с публичным IP или VPS):"
-		say "  1) Шаг 1: получить запрос для сервера"
-		say "  2) Шаг 2: вставить ответ сервера и включить"
+		ui_title "$(t mn_43 "$(qs_link)")"
+		say "$(t mn_44)"
+		say "$(t mn_45)"
+		say "$(t mn_46)"
 		say ""
-		say "  3) Подробный статус"
-		say "  4) Включить туннель"
-		say "  5) Выключить туннель"
-		say "  6) Разрешить вход ключу (ваш ПК или другой роутер)"
-		say "  7) Зайти на другой роутер через сервер"
+		say "$(t mn_47)"
+		say "$(t mn_48)"
+		say "$(t mn_49)"
+		say "$(t mn_50)"
+		say "$(t mn_51)"
 		say ""
-		say "  0) Назад"
+		say "$(t mn_32)"
 		ui_read
 		case "$UI_IN" in
 		1) menu_link_request ;;
@@ -192,8 +194,8 @@ menu_link() {
 		3) ui_do link_status ;;
 		4) ui_do link_on ;;
 		5) ui_do link_off ;;
-		6) printf 'Вставьте публичный ключ (ssh-ed25519 AAAA...): '; read -r _k || _k=""; ui_do link_authorize "$_k" ;;
-		7) printf 'Порт другого роутера на сервере: '; read -r _p || _p=""; ui_do link_ssh "$_p" ;;
+		6) printf "$M_mn_52"; read -r _k || _k=""; ui_do link_authorize "$_k" ;;
+		7) printf "$M_mn_53"; read -r _p || _p=""; ui_do link_ssh "$_p" ;;
 		0 | q | Q) return ;;
 		esac
 	done
@@ -202,18 +204,18 @@ menu_link() {
 menu_link_request() {
 	_dn=$(gcfg_get link.name)
 	[ -n "$_dn" ] || _dn=$(hostname | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-')
-	printf 'Имя этого роутера (латиница, например tbilisi) [%s]: ' "$_dn"
+	printf "$M_mn_54" "$_dn"
 	read -r _n || _n=""
 	[ -n "$_n" ] || _n=$_dn
 	_dh=$(gcfg_get link.host)
-	printf 'Адрес сервера gpx-hub (IP или имя[:порт ssh]; при двух путях — любой из них) [%s]: ' "$_dh"
+	printf "$M_mn_55" "$_dh"
 	read -r _h || _h=""
 	[ -n "$_h" ] || _h=$_dh
 	ui_do link_join_request "$_n" "$_h"
 }
 
 menu_link_answer() {
-	say "Вставьте строку, которую выдал компьютер или сервер (начинается с GPX-OK; если путей два — строка длинная, вставьте её целиком):"
+	say "$(t mn_56)"
 	read -r _a || _a=""
 	ui_do link_join_answer "$_a"
 }

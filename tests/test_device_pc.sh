@@ -214,9 +214,9 @@ test_pc_both_uses_the_online_path() {
 test_pc_both_add_router_gives_one_line_for_two_hubs() {
 	pc_mode_both
 	echo "GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223" \
-		>"$MOCK_OUT/$(mock_key sudo gpx-hub-real add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2")"
+		>"$MOCK_OUT/$(mock_key sudo gpx-hub-real --lang ru add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2")"
 	echo "GPX-OK v1 tbilisi vps.example.org 22 rtunnel 2301" |
-		cat >"$MOCK_OUT/$(mock_key ssh -t -o ConnectTimeout=10 -p 22 me@vps.example.org "sudo gpx-hub 'add' 'GPX-JOIN v1 tbilisi ssh-ed25519 $KB2'")"
+		cat >"$MOCK_OUT/$(mock_key ssh -t -o ConnectTimeout=10 -p 22 me@vps.example.org "sudo gpx-hub --lang ru 'add' 'GPX-JOIN v1 tbilisi ssh-ed25519 $KB2'")"
 	out=$(printf '6\nGPX-JOIN v1 tbilisi ssh-ed25519 %s\n\nq\n' "$KB2" | gpg 2>&1)
 	assert_contains "$out" "GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223 GPX-OK v1 tbilisi vps.example.org 22 rtunnel 2301"
 }
@@ -225,7 +225,7 @@ test_pc_both_reuses_existing_registration() {
 	pc_mode_both
 	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
 	echo "GPX-OK v1 tbilisi vps.example.org 22 rtunnel 2301" |
-		cat >"$MOCK_OUT/$(mock_key ssh -t -o ConnectTimeout=10 -p 22 me@vps.example.org "sudo gpx-hub 'add' 'GPX-JOIN v1 tbilisi ssh-ed25519 $KB2'")"
+		cat >"$MOCK_OUT/$(mock_key ssh -t -o ConnectTimeout=10 -p 22 me@vps.example.org "sudo gpx-hub --lang ru 'add' 'GPX-JOIN v1 tbilisi ssh-ed25519 $KB2'")"
 	out=$(printf '6\nGPX-JOIN v1 tbilisi ssh-ed25519 %s\n\nq\n' "$KB2" | gpg 2>&1)
 	assert_contains "$out" "уже есть на этом сервере"
 	assert_contains "$out" "GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223 GPX-OK v1 tbilisi vps.example.org"

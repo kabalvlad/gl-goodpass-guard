@@ -70,7 +70,7 @@ test_migrate_takes_over_legacy_setup() {
 	printf '#!/bin/sh\n(sleep 30; sh /etc/noupdate.sh boot) &\nexit 0\n' >"$RC_LOCAL"
 	printf '%s\n%s\n' "$NU_LEGACY_SCRIPT" "$NU_LEGACY_STATE" >"$SYSUPGRADE_CONF"
 	GPG_ROOT_COPY="$SB/root"
-	mkdir -p "$GPG_ROOT_COPY" && cp -R "$REPO/gpguard" "$REPO/lib" "$REPO/files" "$GPG_ROOT_COPY/"
+	mkdir -p "$GPG_ROOT_COPY" && cp -R "$REPO/gpguard" "$REPO/lib" "$REPO/files" "$REPO/lang" "$GPG_ROOT_COPY/"
 	GPG_ROOT="$GPG_ROOT_COPY" $SHELL_UNDER_TEST "$GPG_ROOT_COPY/gpguard" -y migrate >/dev/null
 	assert_eq "$(uci_get gpguard.noupdate.enabled)" 0
 	assert_file_lacks "$RC_LOCAL" '(sleep 30; sh /etc/noupdate.sh boot) &'

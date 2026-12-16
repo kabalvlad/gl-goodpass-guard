@@ -30,7 +30,7 @@
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)"
 ```
 
-安装完成后，gpx 会**询问一次**这是哪种设备，并记住你的选择：
+安装完成后，gpx 会**询问一次**界面语言（Русский、English、中文、Español），然后询问这是哪种设备，并记住你的选择：
 
 ```
   1) 路由器（GL.iNet 调制解调器）   —— 防护、更新、通往服务器的隧道
@@ -38,13 +38,12 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guar
   3) 中转服务器                     —— VPS 或拥有公网 IP 的电脑，所有设备经由它连接
 ```
 
-之后只需运行 `gpx`。可在菜单中或用 `gpx device router|pc|server` 更改设备类型。
+之后只需运行 `gpx`。可在菜单中或用 `gpx device router|pc|server` 更改设备类型，用“语言”菜单项或 `gpx lang ru|en|zh|es` 更改语言。
 
 - 安装过程**不会改动任何设置**：防护、更新封锁和隧道都由你自己开启。
+- **自动启动。** 路由器重启后，隧道和防护会自动恢复。在服务器上，gpx 会开启 sshd 自动启动，因此路由器会自动重新连接。电脑上不会自动启动任何东西：菜单只用于查看和登录。
 - 在路由器上，程序安装到 `/etc/gpguard`，重启和固件升级后依然保留。在电脑上安装到 `~/.local/share/gpx`，无需 root。
 - 更新：菜单项“更新 gpx”或 `gpx update`。
-
-> 程序界面为俄语。
 
 ---
 
@@ -117,7 +116,7 @@ gpx | gpx device [router|pc|server] | help | version | update [版本]
 
 ## 安全
 
-- 安装程序通过 HTTPS 从 GitHub 下载代码并运行，没有签名。若要在所有设备上使用同一版本，请指定标签：`sh -c "$(curl -fsSL .../install.sh)" - v0.5.0`。
+- 安装程序通过 HTTPS 从 GitHub 下载代码并运行，没有签名。若要在所有设备上使用同一版本，请指定标签：`sh -c "$(curl -fsSL .../install.sh)" - v0.6.0`。
 - 服务器上每台路由器都有独立的密钥和端口（`restrict,port-forwarding,permitlisten="端口"`），无法占用其他路由器的端口。`rtunnel` 没有 shell 和密码。
 - 路由器在首次连接时接受服务器的主机密钥，与 `ssh` 首次登录相同。请在确认地址确实是你的服务器时进行首次连接。
 - 路由器密钥 `/etc/gpguard/id_dropbear` 会包含在路由器的配置备份中。如果备份泄露：执行 `gpx-hub remove 名称`，然后重新连接路由器。

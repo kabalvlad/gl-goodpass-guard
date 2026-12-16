@@ -57,14 +57,14 @@ nu_probe() { # prints one line, returns 0 if the server is reachable
 }
 
 noupdate_status() {
-	head1 "Запрет обновлений"
+	head1 "$(t nu_1)"
 	_reach=0
 	for d in $NU_LIST; do nu_probe "$d" && _reach=1; done
-	if nu_all_listed; then info "запрет в /etc/config/dhcp: есть"; else info "запрет в /etc/config/dhcp: нет"; fi
-	[ "$(nu_wanted)" = 1 ] && info "после перезагрузки: запрещено" || info "после перезагрузки: разрешено"
-	if [ "$_reach" = 0 ]; then ok "обновления ЗАПРЕЩЕНЫ (серверы недоступны)"; else ok "обновления РАЗРЕШЕНЫ (серверы доступны)"; fi
+	if nu_all_listed; then info "$(t nu_2)"; else info "$(t nu_3)"; fi
+	[ "$(nu_wanted)" = 1 ] && info "$(t nu_4)" || info "$(t nu_5)"
+	if [ "$_reach" = 0 ]; then ok "$(t nu_6)"; else ok "$(t nu_7)"; fi
 	if [ -f "$NU_LEGACY_SCRIPT" ] || grep -qxF "$NU_LEGACY_HOOK" "$RC_LOCAL" 2>/dev/null; then
-		info "найден старый /etc/noupdate.sh: можно перейти на gpguard командой 'gpguard migrate'"
+		info "$(t nu_8)"
 	fi
 }
 
@@ -80,13 +80,13 @@ noupdate_boot() {
 noupdate_migrate() {
 	need_root
 	if [ ! -f "$NU_LEGACY_SCRIPT" ] && ! grep -qxF "$NU_LEGACY_HOOK" "$RC_LOCAL" 2>/dev/null; then
-		say "старого /etc/noupdate.sh нет, переносить нечего"
+		say "$(t nu_9)"
 		return 0
 	fi
 	_w=$(nu_wanted)
-	say "Будет: состояние ($([ "$_w" = 1 ] && echo запрещено || echo разрешено)) перенесено в gpguard,"
-	say "строка старого скрипта убрана из rc.local, файлы перенесены в $GPG_ROOT/legacy/."
-	confirm "Перенести?" || return 1
+	say "$(t nu_10 "$(if [ "$_w" = 1 ]; then t nu_denied; else t nu_allowed; fi)")"
+	say "$(t nu_11 "$GPG_ROOT")"
+	confirm "$(t nu_12)" || return 1
 	gcfg_set "noupdate.enabled=$_w"
 	backup_file "$RC_LOCAL"
 	remove_line "$RC_LOCAL" "$NU_LEGACY_HOOK"
@@ -96,5 +96,5 @@ noupdate_migrate() {
 		run mv "$f" "$GPG_ROOT/legacy/"
 		remove_line "$SYSUPGRADE_CONF" "$f"
 	done
-	say "Готово. Дальше: gpguard noupdate on|off|status"
+	say "$(t nu_13)"
 }

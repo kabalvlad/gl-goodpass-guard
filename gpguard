@@ -6,87 +6,33 @@ _self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 GPG_ROOT=${GPG_ROOT:-$(cd "$(dirname "$_self")" && pwd)}
 GPG_REPO=${GPG_REPO:-kabalvlad/gl-goodpass-guard}
 
-for _m in common protect check kstest noupdate role link menu device pc; do
+for _m in common lang protect check kstest noupdate role link menu device pc; do
 	# shellcheck source=/dev/null
 	. "$GPG_ROOT/lib/$_m.sh"
 done
 HW_MODEL_FILE=${HW_MODEL_FILE:-/proc/gl-hw-info/model}
+lang_load
 
 usage() {
-	cat <<'EOF'
-gpx — защита роутера GL.iNet + GoodPass
-
-  gpx                          меню (при первом запуске — выбор: роутер / компьютер / сервер)
-  gpx device [router|pc|server]   показать / сменить тип устройства
-
-Компьютер пользователя:
-  gpx routers [--full]         роутеры через туннели (--full: защита, обновления, роль)
-  gpx connect ИМЯ              зайти на роутер по SSH
-  gpx net-check                пинг сервера-посредника, порт SSH, роутеры
-
-Роутер:
-  gpx status                   всё сразу: что сейчас настроено
-  gpx check                    проверка kill switch (код выхода 1, если есть FAIL)
-
-  gpx protect on|off|status    kill switch: замки 1 и 2, DNS-замок, IPv6, UPnP
-  gpx test up|run|down         живой тест виртуальным клиентом
-  gpx test clients [сек]       трафик реальных устройств: туннель / в обход
-
-  gpx noupdate on|off|status   запрет обновлений прошивки и пакетов
-  gpx migrate                  перейти со старого /etc/noupdate.sh
-
-  gpx role status|node|client|restore    роль GoodPass (правка mptun_tools)
-
-  gpx link request ИМЯ СЕРВЕР[:ПОРТ]     шаг 1: строка-запрос для gpx-hub
-  gpx link answer 'GPX-OK ...'           шаг 2: ответ gpx-hub, включить туннель
-  gpx link on|off|status                 туннель к серверу
-  gpx link authorize 'КЛЮЧ'              разрешить ключу вход на роутер
-  gpx link ssh ПОРТ [польз.]             зайти на другой роутер через сервер
-  gpx link setup СЕРВЕР[:ПОРТ] ПОРТ_РОУТЕРА [ПОЛЬЗ.]   настройка вручную, без gpx-hub
-  gpx link key                           публичный ключ роутера
-
-  gpx update [версия]          обновить gpx с GitHub
-  gpx version | help
-
-Флаги (перед командой): -n / --dry-run  показать, что будет сделано, ничего не меняя
-                        -y              не спрашивать подтверждение
-                        --force         разрешить kill switch на ноде
-EOF
+	printf '%s\n' "$M_gp_txt_1"
 }
 
 help_full() {
 	usage
-	cat <<'EOF'
-
-Пункты меню
-  1 Защита        Устройства за роутером выходят в интернет только через туннель GoodPass.
-                  Если GoodPass упал — интернета нет, настоящий IP не утекает.
-                  Замок 1: выключен прямой путь lan->wan. Замок 2 (KS_FWD): «только в туннель»,
-                  работает, даже если замок 1 открыть. DNS-замок: все DNS-запросы в туннель.
-  2 Обновления    Роутер не проверяет и не скачивает обновления (fw/dl.gl-inet.com закрыты).
-                  GoodCloud работает. Прошивку можно ставить вручную: GUI -> Upgrade -> Local.
-  3 Роль          Нода (выход в интернет для других) или клиент. MT3000 на прошивке 4.11.1
-                  стать нодой не даёт — пункт «Сделать нодой» снимает это ограничение.
-  4 SSH-доступ    Роутер держит постоянный туннель к вашему серверу gpx-hub (ПК с публичным IP
-                  или VPS). С сервера: gpx-hub -> список роутеров -> подключиться.
-                  Подключение: шаг 1 (запрос) -> вставить на сервере -> шаг 2 (ответ).
-
-Важно: curl ifconfig.me в консоли роутера показывает IP провайдера — это трафик самого роутера,
-не утечка. Проверяйте устройства: меню 1 -> 4 (виртуальный клиент).
-EOF
+	printf '%s\n' "$M_gp_txt_2"
 }
 
 cmd_status() {
-	say "gpx $GPG_VERSION на $(cat "$HW_MODEL_FILE" 2>/dev/null || hostname), прошивка $(cat /etc/glversion 2>/dev/null || echo ?)"
+	say "$(t gp_1 "$GPG_VERSION" "$(cat "$HW_MODEL_FILE" 2>/dev/null || hostname)" "$(cat /etc/glversion 2>/dev/null || echo ?)")"
 	protect_status
 	noupdate_status
 	role_status
 	link_status
-	head1 "Сохранение при обновлении прошивки"
+	head1 "$(t gp_2)"
 	for f in "$GPG_ROOT/" /etc/firewall.killswitch "$RC_LOCAL"; do
-		if grep -qxF "$f" "$SYSUPGRADE_CONF" 2>/dev/null; then ok "в sysupgrade.conf: $f"; else info "нет в sysupgrade.conf: $f"; fi
+		if grep -qxF "$f" "$SYSUPGRADE_CONF" 2>/dev/null; then ok "$(t gp_3 "$f")"; else info "$(t gp_4 "$f")"; fi
 	done
-	if rc_hook_present; then ok "автозапуск gpx в rc.local"; else info "автозапуска gpx в rc.local нет (переустановите)"; fi
+	if rc_hook_present; then ok "$(t gp_5)"; else info "$(t gp_6)"; fi
 	return 0
 }
 
@@ -94,7 +40,7 @@ cmd_update() {
 	is_openwrt && need_root
 	_t=$(mktemp /tmp/gpx-install.XXXXXX) || die "mktemp"
 	curl -fsSL -m 60 "https://raw.githubusercontent.com/$GPG_REPO/${1:-main}/install.sh" -o "$_t" ||
-		{ rm -f "$_t"; die "не скачалось с GitHub"; }
+		{ rm -f "$_t"; die "$(t gp_7)"; }
 	sh "$_t" "${1:-main}"
 	_rc=$?
 	rm -f "$_t"
@@ -160,9 +106,10 @@ main() {
 	[ $# -gt 0 ] && shift
 	case "$_cmd" in
 	menu) menu_start ;;
-	device) if [ -n "$1" ]; then dev_set "$1"; else say "Тип устройства: $(dev_label "$(dev_get)")"; fi ;;
-	routers) if [ "$1" = --full ]; then pc_table; else pc_list; pc_direct_hosts | sed 's/^/  (напрямую) /'; fi ;;
-	connect) [ -n "$1" ] || die "использование: gpx connect ИМЯ"; pc_connect "$1" ;;
+	lang) cmd_lang "$1" ;;
+	device) if [ -n "$1" ]; then dev_set "$1"; else say "$(t gp_8 "$(dev_label "$(dev_get)")")"; fi ;;
+	routers) if [ "$1" = --full ]; then pc_table; else pc_list; pc_direct_hosts | while read -r _d; do say "$(t gp_9 "$_d")"; done; fi ;;
+	connect) [ -n "$1" ] || die "$(t gp_10)"; pc_connect "$1" ;;
 	net-check) pc_check ;;
 	summary) router_summary ;;
 	status) cmd_status ;;

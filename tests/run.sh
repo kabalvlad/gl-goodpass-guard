@@ -29,6 +29,7 @@ setup() {
 	export HOME="$SB/home" XDG_CONFIG_HOME="$SB/home/.config" GPX_DEVICE_FILE="$SB/device" OPENWRT_RELEASE="$SB/openwrt_release"
 	echo router >"$GPX_DEVICE_FILE"
 	export GPG_UID=0 GPG_BOOT_DELAY=0 DRY=0 ASSUME_YES=0 FORCE=0
+	export GPX_LANG=ru GPX_LANG_FILE="$SB/language" HUB_LANG_INST="$SB/hub-lang"
 	: >"$MOCK_LOG"
 }
 

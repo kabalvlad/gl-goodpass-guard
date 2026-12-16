@@ -41,18 +41,18 @@ pc_hubs() { # active hubs, preferred first
 	case "$(pc_get HUB_MODE)" in self) echo self ;; vps) echo vps ;; both) echo self vps ;; esac
 }
 pc_both() { [ "$(pc_get HUB_MODE)" = both ]; }
-pc_hub_short() { if [ "$1" = self ]; then printf 'ПК'; else printf 'VPS'; fi; }
+pc_hub_short() { if [ "$1" = self ]; then printf "$M_pc_1"; else printf 'VPS'; fi; }
 
 pc_hub_desc1() {
 	case "$1" in
-	self) printf 'этот ПК (белый IP %s:%s)' "$(hc self HOST)" "$(hc self SSH_PORT)" ;;
+	self) printf "$M_pc_2" "$(hc self HOST)" "$(hc self SSH_PORT)" ;;
 	vps) printf 'VPS %s@%s:%s' "$(hc vps ADMIN)" "$(hc vps HOST)" "$(hc vps SSH_PORT)" ;;
 	esac
 }
 pc_hub_desc() {
 	_d=""
 	for _h in $(pc_hubs); do _d="${_d:+$_d + }$(pc_hub_desc1 "$_h")"; done
-	printf '%s' "${_d:-не настроен}"
+	printf '%s' "${_d:-$(t mn_11)}"
 }
 
 pc_vps_target() { printf '%s@%s' "$(hc vps ADMIN)" "$(hc vps HOST)"; }
@@ -68,7 +68,7 @@ pc_hub() {
 		[ "$_sudo" = sudo ] && _s="sudo "
 		ssh -o ConnectTimeout=10 -p "$(hc vps SSH_PORT)" "$(pc_vps_target)" "${_s}gpx-hub $*"
 		;;
-	*) die "сервер-посредник не настроен: меню -> 5" ;;
+	*) die "$(t pc_3)" ;;
 	esac
 }
 
@@ -77,9 +77,9 @@ pc_hub_tty() {
 	_hub=$1
 	shift
 	case "$_hub" in
-	self) sudo "$HUB_LOCAL" "$@" ;;
+	self) sudo "$HUB_LOCAL" --lang "$GPX_LANG_CUR" "$@" ;;
 	vps)
-		_cmd="sudo gpx-hub"
+		_cmd="sudo gpx-hub --lang $GPX_LANG_CUR"
 		for _a in "$@"; do _cmd="$_cmd '$_a'"; done
 		ssh -t -o ConnectTimeout=10 -p "$(hc vps SSH_PORT)" "$(pc_vps_target)" "$_cmd"
 		;;
@@ -119,12 +119,12 @@ pc_connect() { # NAME (gpx router) or Host from ~/.ssh/config
 		IFS="$PC_TAB" read -r _n _p _s _h <<EOF
 $_l
 EOF
-		[ "$_s" = online ] || warn "'$1' сейчас offline — пробую всё равно"
-		pc_both && info "путь: через $(pc_hub_short "$_h")"
+		[ "$_s" = online ] || warn "$(t pc_4 "$1")"
+		pc_both && info "$(t pc_5 "$(pc_hub_short "$_h")")"
 		pc_ssh_to "$_h" "$1" "$_p"
 		return
 	fi
-	pc_direct_hosts | grep -qxF "$1" || die "нет такого роутера: $1"
+	pc_direct_hosts | grep -qxF "$1" || die "$(t pc_6 "$1")"
 	ssh "$1"
 }
 
@@ -143,34 +143,34 @@ pc_link_label() { # STATUS HUB
 # Short list for the main screen: routers connected through our tunnels.
 pc_list() {
 	if [ -z "$(pc_hubs)" ]; then
-		say "  Сервер-посредник не настроен — пункт 5. Роутеров через туннели пока нет."
+		say "$(t pc_7)"
 		return 0
 	fi
 	_all=$(pc_nodes_all)
 	if [ -z "$_all" ]; then
-		say "  Роутеров нет (или сервер недоступен: пункт 3)."
+		say "$(t pc_8)"
 		return 0
 	fi
 	if ! pc_both; then
 		printf '%s\n' "$_all" | while IFS="$PC_TAB" read -r _n _p _s _h; do
 			if [ "$_s" = online ]; then _st="✓ online"; else _st="✗ offline"; fi
-			say "  $(pad "$_n" 20) порт $(pad "$_p" 6) $_st"
+			say "$(t pc_9 "$(pad "$_n" 20)" "$(pad "$_p" 6)" "$_st")"
 		done
 		return 0
 	fi
 	printf '%s\n' "$_all" | cut -f1 | awk '!seen[$0]++' | while read -r _n; do
-		_paths=$(printf '%s\n' "$_all" | awk -F'\t' -v n="$_n" '$1 == n {
-			printf "%s%s %s (порт %s)", sep, ($4 == "self" ? "через ПК" : "через VPS"), ($3 == "online" ? "✓" : "✗"), $2; sep = "   " }')
+		_paths=$(printf '%s\n' "$_all" | awk -F'\t' -v n="$_n" -v f="$M_pc_path" -v pc="$(t pc_1)" '$1 == n {
+			printf "%s", sep; printf f, ($4 == "self" ? pc : "VPS"), ($3 == "online" ? "✓" : "✗"), $2; sep = "   " }')
 		say "  $(pad "$_n" 20) $_paths"
 	done
 }
 
 # Full table: asks every online router for its state (gpx summary) over SSH.
 pc_table() {
-	[ -n "$(pc_hubs)" ] || { say "Сервер-посредник не настроен — пункт 5."; return 0; }
+	[ -n "$(pc_hubs)" ] || { say "$(t pc_10)"; return 0; }
 	_nodes=$(pc_nodes)
-	[ -n "$_nodes" ] || { say "Роутеров нет (или сервер недоступен)."; return 0; }
-	say "$(pad "#" 4)$(pad РОУТЕР 17)$(pad СВЯЗЬ 11)$(pad ЗАЩИТА 14)$(pad ОБНОВЛЕНИЯ 13)$(pad РОЛЬ 9)ПРОШИВКА"
+	[ -n "$_nodes" ] || { say "$(t pc_11)"; return 0; }
+	say "$(pad "#" 4)$(pad "$(t col_router)" 17)$(pad "$(t col_link)" 11)$(pad "$(t col_protect)" 14)$(pad "$(t col_updates)" 13)$(pad "$(t col_role)" 9)$(t col_fw)"
 	_i=0
 	printf '%s\n' "$_nodes" | while IFS="$PC_TAB" read -r _n _p _s _h; do
 		_i=$((_i + 1))
@@ -181,30 +181,32 @@ pc_table() {
 		fi
 		_sum=$(pc_ssh_to "$_h" "$_n" "$_p" 'gpx summary' batch </dev/null 2>/dev/null)
 		if [ -z "$_sum" ]; then
-			say "$(pad "$_i" 4)$(pad "$_n" 17)$(pad "$_lk" 11)? нет входа по ключу (пункт 4) или gpx не установлен"
+			say "$(t pc_13 "$(pad "$_i" 4)" "$(pad "$_n" 17)" "$(pad "$_lk" 11)")"
 			continue
 		fi
 		say "$(pad "$_i" 4)$(pad "$_n" 17)$(pad "$_lk" 11)$(pad "$(sum_label protect "$(sum_get protect "$_sum")")" 14)$(pad "$(sum_label noupdate "$(sum_get noupdate "$_sum")")" 13)$(pad "$(sum_label role "$(sum_get role "$_sum")")" 9)$(sum_get fw "$_sum")"
 	done
 }
 
-# pad TEXT WIDTH: left-align by visible characters (Cyrillic/✓ take 1 column, not 2-3 bytes)
+# pad TEXT WIDTH: left-align by terminal columns (Cyrillic/✓ = 1 column, CJK = 2)
 pad() {
-	printf '%s' "$1" | LC_ALL=C awk -v w="$2" '{ t = $0; gsub(/[\200-\277]/, "", t)
-		n = w - length(t); if (n < 1) n = 1; s = $0; for (i = 0; i < n; i++) s = s " "; printf "%s", s }'
+	# CJK (UTF-8 lead bytes E3-E9, fullwidth forms EF) take two terminal columns
+	printf '%s' "$1" | LC_ALL=C awk -v w="$2" '{ t = $0; gsub(/[\200-\277]/, "", t); u = $0
+		n = w - length(t) - gsub(/[\343-\351\357]/, "", u); if (n < 1) n = 1
+		s = $0; for (i = 0; i < n; i++) s = s " "; printf "%s", s }'
 }
 
 sum_get() { printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -1; }
 sum_label() {
 	case "$1:$2" in
-	protect:on) printf '✓ включена' ;;
-	protect:off) printf '✗ выключена' ;;
-	protect:partial) printf '! частично' ;;
-	protect:node) printf 'нода' ;;
-	noupdate:on) printf '✓ запрет' ;;
-	noupdate:off) printf 'разрешены' ;;
-	role:primary) printf 'нода' ;;
-	role:secondary) printf 'клиент' ;;
+	protect:on) printf "$M_pc_14" ;;
+	protect:off) printf "$M_pc_15" ;;
+	protect:partial) printf "$M_pc_16" ;;
+	protect:node) printf "$M_pc_17" ;;
+	noupdate:on) printf "$M_pc_18" ;;
+	noupdate:off) printf "$M_pc_19" ;;
+	role:primary) printf "$M_pc_17" ;;
+	role:secondary) printf "$M_mn_9" ;;
 	*) printf '%s' "${2:--}" ;;
 	esac
 }
@@ -212,10 +214,10 @@ sum_label() {
 # Other hosts set up by hand in ~/.ssh/config (not gpx tunnels).
 pc_direct_list() {
 	_d=$(pc_direct_hosts)
-	if [ -z "$_d" ]; then say "В ~/.ssh/config других подключений нет."; return 0; fi
-	say "Подключения из ~/.ssh/config (напрямую, не через gpx):"
+	if [ -z "$_d" ]; then say "$(t pc_20)"; return 0; fi
+	say "$(t pc_21)"
 	printf '%s\n' "$_d" | awk '{printf "  %d) %s\n", NR, $0}'
-	printf '\nНомер для подключения (Enter — назад): '
+	printf "$M_pc_22"
 	read -r _c || return 0
 	case "$_c" in "" | *[!0-9]*) return 0 ;; esac
 	_h=$(printf '%s\n' "$_d" | sed -n "${_c}p")
@@ -225,30 +227,30 @@ pc_direct_list() {
 # both hubs: ask which one; one hub: that one
 pc_ask_hub() {
 	if ! pc_both; then pc_hubs; return; fi
-	printf 'На каком сервере? 1) этот ПК  2) VPS: ' >&2
+	printf "$M_pc_23" >&2
 	read -r _c || return 1
 	case "$_c" in 1) echo self ;; 2) echo vps ;; *) return 1 ;; esac
 }
 
 # Give a name to a live tunnel without a name (shown as port-NNNN).
 pc_import() {
-	[ -n "$(pc_hubs)" ] || die "сервер-посредник не настроен: пункт 5"
-	printf 'Порт туннеля без имени (например 2223): '; read -r _p || _p=""
-	printf 'Имя для него (например router2): '; read -r _n || _n=""
-	valid_port "$_p" && valid_name "$_n" || die "порт — число, имя — латиница, цифры, '-'"
-	_h=$(pc_ask_hub) || die "нужно выбрать 1 или 2"
+	[ -n "$(pc_hubs)" ] || die "$(t pc_24)"
+	printf "$M_pc_25"; read -r _p || _p=""
+	printf "$M_pc_26"; read -r _n || _n=""
+	valid_port "$_p" && valid_name "$_n" || die "$(t pc_27)"
+	_h=$(pc_ask_hub) || die "$(t pc_28)"
 	pc_hub_tty "$_h" import "$_n" "$_p"
 }
 
 pc_check_hub() { # HUB
-	head1 "Сервер-посредник: $(pc_hub_desc1 "$1")"
+	head1 "$(t pc_29 "$(pc_hub_desc1 "$1")")"
 	_hh=$(hc "$1" HOST) _hp=$(hc "$1" SSH_PORT)
-	[ -n "$_hh" ] || { info "не настроен"; return 0; }
-	if ping -c 3 -W 2 "$_hh" >/dev/null 2>&1; then ok "ping $_hh"; else warn "ping $_hh не проходит (ICMP может быть закрыт)"; fi
-	if nc -z -w 5 "$_hh" "$_hp" 2>/dev/null; then ok "порт SSH $_hh:$_hp открыт"; else bad "порт SSH $_hh:$_hp недоступен"; fi
+	[ -n "$_hh" ] || { info "$(t mn_11)"; return 0; }
+	if ping -c 3 -W 2 "$_hh" >/dev/null 2>&1; then ok "ping $_hh"; else warn "$(t pc_30 "$_hh")"; fi
+	if nc -z -w 5 "$_hh" "$_hp" 2>/dev/null; then ok "$(t pc_31 "$_hh" "$_hp")"; else bad "$(t pc_32 "$_hh" "$_hp")"; fi
 	if [ "$1" = vps ]; then
 		if ssh -o BatchMode=yes -o ConnectTimeout=8 -p "$_hp" "$(pc_vps_target)" true 2>/dev/null; then
-			ok "вход на VPS по ключу"; else bad "нет входа на VPS по ключу ($(pc_vps_target))"; fi
+			ok "$(t pc_33)"; else bad "$(t pc_34 "$(pc_vps_target)")"; fi
 	fi
 	[ "$1" = self ] && pc_check_forward "$_hh" "$_hp"
 	return 0
@@ -258,70 +260,70 @@ pc_check_hub() { # HUB
 # the home network can tell, so ask the VPS when there is one.
 pc_check_forward() { # HOST PORT
 	if [ -z "$(hc vps HOST)" ]; then
-		info "проброс порта снаружи не проверить без VPS (изнутри сети он может выглядеть открытым или закрытым неверно)"
+		info "$(t pc_35)"
 		return 0
 	fi
 	if ssh -o BatchMode=yes -o ConnectTimeout=8 -p "$(hc vps SSH_PORT)" "$(pc_vps_target)" "nc -z -w 5 $1 $2" </dev/null 2>/dev/null; then
-		ok "снаружи (с VPS) порт $1:$2 открыт — проброс на этот ПК работает"
+		ok "$(t pc_36 "$1" "$2")"
 	else
-		bad "снаружи (с VPS) порт $1:$2 закрыт — проверьте проброс порта и резервирование IP на домашнем роутере"
+		bad "$(t pc_37 "$1" "$2")"
 		pc_forward_hint "$2"
 	fi
 }
 
 pc_check() {
 	_hubs=$(pc_hubs)
-	[ -n "$_hubs" ] || { head1 "Сервер-посредник"; info "не настроен — пункт 5"; }
+	[ -n "$_hubs" ] || { head1 "$(t pc_38)"; info "$(t pc_39)"; }
 	for _h in $_hubs; do pc_check_hub "$_h"; done
-	head1 "Роутеры"
+	head1 "$(t pc_40)"
 	pc_nodes_all | while IFS="$PC_TAB" read -r _n _p _s _h; do
 		_t=$_n
-		pc_both && _t="$_n (через $(pc_hub_short "$_h"))"
-		if [ "$_s" != online ]; then bad "$_t: offline (туннель роутера не поднят)"; continue; fi
+		pc_both && _t="$(t pc_41 "$_n" "$(pc_hub_short "$_h")")"
+		if [ "$_s" != online ]; then bad "$(t pc_42 "$_t")"; continue; fi
 		if pc_ssh_to "$_h" "$_n" "$_p" true batch </dev/null 2>/dev/null; then
-			ok "$_t: online, вход по ключу работает"
+			ok "$(t pc_43 "$_t")"
 		else
-			warn "$_t: online, но вход только по паролю (пункт 4 — отправить ключ)"
+			warn "$(t pc_44 "$_t")"
 		fi
 	done
 	for d in $(pc_direct_hosts); do
-		if ssh -o BatchMode=yes -o ConnectTimeout=6 "$d" true </dev/null 2>/dev/null; then ok "$d (напрямую): вход работает"
-		else info "$d (напрямую): нет ответа или нужен пароль"; fi
+		if ssh -o BatchMode=yes -o ConnectTimeout=6 "$d" true </dev/null 2>/dev/null; then ok "$(t pc_45 "$d")"
+		else info "$(t pc_46 "$d")"; fi
 	done
 	return 0
 }
 
 pc_key_ensure() {
 	[ -f "$PC_KEY.pub" ] && return 0
-	say "Создаю SSH-ключ этого ПК: $PC_KEY"
+	say "$(t pc_47 "$PC_KEY")"
 	ssh-keygen -q -t ed25519 -N "" -f "$PC_KEY" || die "ssh-keygen"
 }
 
 # Put this PC's public key on a router (asks the router root password once).
 pc_send_key() {
 	_l=$(pc_node_line "$1")
-	[ -n "$_l" ] || die "нет роутера '$1' на сервере"
+	[ -n "$_l" ] || die "$(t pc_48 "$1")"
 	IFS="$PC_TAB" read -r _n _p _s _h <<EOF
 $_l
 EOF
 	pc_key_ensure
 	_k=$(cat "$PC_KEY.pub")
-	case "$_k" in *"'"*) die "в ключе есть кавычка" ;; esac
-	say "Введите пароль root роутера '$1' (один раз):"
+	case "$_k" in *"'"*) die "$(t pc_49)" ;; esac
+	say "$(t pc_50 "$1")"
 	pc_ssh_to "$_h" "$1" "$_p" "umask 077; mkdir -p /etc/dropbear; f=/etc/dropbear/authorized_keys; touch \$f; grep -qxF '$_k' \$f || echo '$_k' >> \$f" &&
-		ok "ключ добавлен: теперь вход на '$1' без пароля"
+		ok "$(t pc_51 "$1")"
 }
 
 # Register a router on every active hub and print ONE line for the router to paste.
 pc_add_router() {
 	_hubs=$(pc_hubs)
-	[ -n "$_hubs" ] || die "сервер-посредник не настроен: пункт 5"
-	say "Вставьте строку с роутера (gpx -> 4 -> 1), она начинается с GPX-JOIN:"
+	[ -n "$_hubs" ] || die "$(t pc_24)"
+	say "$(t pc_52)"
 	read -r _j || _j=""
-	case "$_j" in GPX-JOIN\ *) ;; *) die "это не строка GPX-JOIN" ;; esac
-	case "$_j" in *[!A-Za-z0-9+/=.\ -]*) die "в строке лишние символы (скопируйте заново)" ;; esac
+	case "$_j" in GPX-JOIN\ *) ;; *) die "$(t pc_53)" ;; esac
+	case "$_j" in *[!A-Za-z0-9+/=.\ -]*) die "$(t pc_54)" ;; esac
 	_name=$(printf '%s\n' "$_j" | awk '{print $3}')
-	valid_name "$_name" || die "неверное имя роутера в строке"
+	valid_name "$_name" || die "$(t pc_55)"
 	_answer=""
 	_tmp=$(mktemp) || die "mktemp"
 	for _h in $_hubs; do
@@ -329,39 +331,39 @@ pc_add_router() {
 		say "== $(pc_hub_desc1 "$_h") =="
 		_ok=$(pc_hub "$_h" nosudo show "$_name" 2>/dev/null | tr -d '\r' | grep '^GPX-OK ' | tail -1)
 		if [ -n "$_ok" ]; then
-			info "роутер '$_name' уже есть на этом сервере — беру его ответ"
+			info "$(t pc_56 "$_name")"
 		else
 			pc_hub_tty "$_h" add "$_j" 2>&1 | tee "$_tmp"
 			_ok=$(tr -d '\r' <"$_tmp" | grep '^GPX-OK ' | tail -1)
 		fi
-		if [ -n "$_ok" ]; then _answer="${_answer:+$_answer }$_ok"; else bad "на этом сервере роутер не добавлен"; fi
+		if [ -n "$_ok" ]; then _answer="${_answer:+$_answer }$_ok"; else bad "$(t pc_57)"; fi
 	done
 	rm -f "$_tmp"
-	[ -n "$_answer" ] || die "роутер не добавлен ни на один сервер"
+	[ -n "$_answer" ] || die "$(t pc_58)"
 	say ""
 	say "================================================================"
-	say "Вставьте на роутере (gpx -> 4 -> 2) эту строку ЦЕЛИКОМ:"
+	say "$(t pc_59)"
 	say ""
 	say "$_answer"
 	say "================================================================"
 }
 
 pc_setup_vps() {
-	printf 'Адрес VPS: '; read -r _h || _h=""
-	safe_host "$_h" || die "адрес: буквы, цифры, точки, '-'"
-	printf 'Порт SSH на VPS [22]: '; read -r _p || _p=""
+	printf "$M_pc_60"; read -r _h || _h=""
+	safe_host "$_h" || die "$(t pc_61)"
+	printf "$M_pc_62"; read -r _p || _p=""
 	_p=${_p:-22}
-	valid_port "$_p" || die "порт — число"
-	printf 'Ваш пользователь на VPS [%s]: ' "$(id -un)"; read -r _u || _u=""
+	valid_port "$_p" || die "$(t pc_63)"
+	printf "$M_pc_64" "$(id -un)"; read -r _u || _u=""
 	_u=${_u:-$(id -un)}
-	safe_user "$_u" || die "неверное имя пользователя"
-	ssh -o ConnectTimeout=10 -p "$_p" "$_u@$_h" true || die "не удалось войти на $_u@$_h:$_p"
+	safe_user "$_u" || die "$(t pc_65)"
+	ssh -o ConnectTimeout=10 -p "$_p" "$_u@$_h" true || die "$(t pc_66 "$_u" "$_h" "$_p")"
 	pc_set VPS_HOST "$_h"; pc_set VPS_SSH_PORT "$_p"; pc_set VPS_ADMIN "$_u"
 	if ssh -p "$_p" "$_u@$_h" 'command -v gpx-hub' >/dev/null 2>&1; then
-		ok "на VPS уже есть gpx-hub"
+		ok "$(t pc_67)"
 	else
-		say "На VPS нет gpx-hub. Ставлю (понадобится пароль sudo на VPS)..."
-		ssh -t -p "$_p" "$_u@$_h" "sudo sh -c \"\$(curl -fsSL $GPX_HUB_URL)\" gpx-hub install" || die "установка gpx-hub на VPS не удалась"
+		say "$(t pc_68)"
+		ssh -t -p "$_p" "$_u@$_h" "sudo sh -c \"\$(curl -fsSL $GPX_HUB_URL)\" gpx-hub install" || die "$(t pc_69)"
 	fi
 }
 
@@ -383,29 +385,29 @@ pc_forward_hint() { # PORT
 $(pc_lan_info)
 EOF
 	say ""
-	say "ВАЖНО: белый IP принадлежит роутеру провайдера, а не этому ПК. Без проброса порта"
-	say "пакеты от роутеров придут на него и он не будет знать, кому их отдать."
-	say "Зайдите в веб-интерфейс домашнего роутера (обычно http://$([ "$_gw" = - ] && echo 192.168.1.1 || echo "$_gw")) и сделайте две вещи:"
+	say "$(t pc_70)"
+	say "$(t pc_71)"
+	say "$(t pc_72 "$([ "$_gw" = - ] && echo 192.168.1.1 || echo "$_gw")")"
 	say ""
-	say "  1) Закрепите за этим ПК постоянный адрес (DHCP -> резервирование / Static lease / Address reservation):"
-	say "       MAC этого ПК:   $_mac   (интерфейс $_dev)"
-	say "       IP этого ПК:    $_ip"
-	say "     Иначе после перезагрузки ПК может получить другой адрес, и проброс перестанет работать."
+	say "$(t pc_73)"
+	say "$(t pc_74 "$_mac" "$_dev")"
+	say "$(t pc_75 "$_ip")"
+	say "$(t pc_76)"
 	say ""
-	say "  2) Проброс порта (Port Forwarding / Virtual Server / NAT):"
-	say "       внешний порт $1, протокол TCP  ->  $_ip, внутренний порт $1"
+	say "$(t pc_77)"
+	say "$(t pc_78 "$1" "$_ip" "$1")"
 	say ""
-	say "Если домашний роутер сам стоит за другим роутером или провайдер даёт «серый» IP (CGNAT),"
-	say "проброс не поможет — тогда выберите VPS (пункт 5 -> 1) или оба пути (5 -> 3)."
-	say "Проверить проброс изнутри своей сети нельзя: проверка идёт снаружи через VPS (пункт 3, если VPS настроен)."
+	say "$(t pc_79)"
+	say "$(t pc_80)"
+	say "$(t pc_81)"
 }
 
 pc_setup_self() {
-	say "Этот ПК станет сервером-посредником. Нужен белый IP на домашнем роутере и проброс порта на этот ПК."
-	sudo sh "$GPG_ROOT/hub/gpx-hub" install || die "установка gpx-hub не удалась"
+	say "$(t pc_82)"
+	sudo sh "$GPG_ROOT/hub/gpx-hub" --lang "$GPX_LANG_CUR" install || die "$(t pc_83)"
 	_hc=$(sed -n 's/^HUB_HOST=//p' /etc/gpx-hub/hub.conf 2>/dev/null)
 	_hp=$(sed -n 's/^HUB_SSH_PORT=//p' /etc/gpx-hub/hub.conf 2>/dev/null)
-	[ -n "$_hc" ] || die "gpx-hub не сохранил адрес (/etc/gpx-hub/hub.conf)"
+	[ -n "$_hc" ] || die "$(t pc_84)"
 	pc_set SELF_HOST "$_hc"; pc_set SELF_SSH_PORT "${_hp:-22}"
 	pc_forward_hint "${_hp:-22}"
 }
@@ -416,13 +418,13 @@ pc_use_hub() { # self | vps | both
 	self) pc_setup_self || return 1 ;;
 	vps) pc_setup_vps || return 1 ;;
 	both)
-		if [ -n "$(hc self HOST)" ]; then ok "этот ПК уже настроен: $(pc_hub_desc1 self)"; else pc_setup_self || return 1; fi
-		if [ -n "$(hc vps HOST)" ]; then ok "VPS уже настроен: $(pc_hub_desc1 vps)"; else pc_setup_vps || return 1; fi
+		if [ -n "$(hc self HOST)" ]; then ok "$(t pc_85 "$(pc_hub_desc1 self)")"; else pc_setup_self || return 1; fi
+		if [ -n "$(hc vps HOST)" ]; then ok "$(t pc_86 "$(pc_hub_desc1 vps)")"; else pc_setup_vps || return 1; fi
 		;;
 	esac
 	pc_set HUB_MODE "$1"
-	ok "сервер-посредник: $(pc_hub_desc)"
-	[ "$1" = both ] && say "Роутеры, добавленные раньше на один сервер: пункт 6 ещё раз с их GPX-JOIN — второй путь добавится."
+	ok "$(t pc_87 "$(pc_hub_desc)")"
+	[ "$1" = both ] && say "$(t pc_88)"
 	return 0
 }
 
@@ -435,7 +437,7 @@ pc_sshconfig_update() {
 	printf '%s\n' "$_blk" >>"$PC_SSH_CONFIG.tmp"
 	mv "$PC_SSH_CONFIG.tmp" "$PC_SSH_CONFIG"
 	chmod 600 "$PC_SSH_CONFIG"
-	ok "$PC_SSH_CONFIG обновлён: ssh gpx-ИМЯ"
+	ok "$(t pc_89 "$PC_SSH_CONFIG")"
 }
 
 pc_sshconfig_block() {
@@ -456,9 +458,9 @@ pc_sshconfig_block() {
 
 pc_pick_router() { # prints chosen name (gpx routers only)
 	_names=$(pc_nodes | cut -f1 | grep .)
-	[ -n "$_names" ] || { say "нет роутеров" >&2; return 1; }
+	[ -n "$_names" ] || { say "$(t pc_90)" >&2; return 1; }
 	printf '%s\n' "$_names" | awk '{printf "  %d) %s\n", NR, $0}' >&2
-	printf 'Номер или имя: ' >&2
+	printf "$M_pc_91" >&2
 	read -r _c || return 1
 	case "$_c" in *[!0-9]*) echo "$_c" ;; *) printf '%s\n' "$_names" | sed -n "${_c}p" ;; esac
 }
@@ -466,23 +468,24 @@ pc_pick_router() { # prints chosen name (gpx routers only)
 menu_pc() {
 	ui_init
 	while :; do
-		ui_title "gpx $GPG_VERSION — компьютер пользователя"
-		say "  Сервер-посредник: $(pc_hub_desc)"
-		say "  Роутеры через туннели gpx:"
+		ui_title "$(t pc_92 "$GPG_VERSION")"
+		say "$(t pc_93 "$(pc_hub_desc)")"
+		say "$(t pc_94)"
 		pc_list
 		ui_line
-		say "  1) Подключиться к роутеру по SSH"
-		say "  2) Роутеры подробно: защита, обновления, роль, прошивка"
-		say "  3) Проверить связь: пинг сервера, порт SSH, вход на роутеры"
-		say "  4) Отправить мой ключ на роутер (вход без пароля)"
-		say "  5) Настроить сервер-посредник (VPS, этот ПК или оба)"
-		say "  6) Добавить роутер (вставить GPX-JOIN)"
-		say "  7) Дать имя туннелю без имени (port-NNNN)"
-		say "  8) Обновить ~/.ssh/config (ssh gpx-ИМЯ)"
-		say "  9) Другие подключения из ~/.ssh/config"
-		say "  d) Сменить тип устройства"
+		say "$(t pc_95)"
+		say "$(t pc_96)"
+		say "$(t pc_97)"
+		say "$(t pc_98)"
+		say "$(t pc_99)"
+		say "$(t pc_100)"
+		say "$(t pc_101)"
+		say "$(t pc_102)"
+		say "$(t pc_103)"
+		say "$(t pc_104)"
+		say "$(t lang_item l)"
 		say ""
-		say "  h) Справка   q) Выход"
+		say "$(t mn_24)"
 		ui_read
 		case "$UI_IN" in
 		1) _r=$(pc_pick_router) && [ -n "$_r" ] && (pc_connect "$_r"); ui_pause ;;
@@ -495,6 +498,7 @@ menu_pc() {
 		8) ui_do pc_sshconfig_update ;;
 		9) (pc_direct_list); ui_pause ;;
 		d | D) menu_switch_device; [ "$GPX_SWITCH" = 1 ] && return 0 ;;
+		l | L) lang_choose ;;
 		h | H | '?') ui_do help_pc ;;
 		q | Q | 0) return 0 ;;
 		esac
@@ -502,12 +506,12 @@ menu_pc() {
 }
 
 menu_pc_hub() {
-	ui_title "Сервер-посредник: $(pc_hub_desc)"
-	say "  1) Мой VPS (у этого ПК нет белого IP)"
-	say "  2) Этот ПК (есть белый IP или проброс порта на него)"
-	say "  3) Оба: этот ПК и VPS — два пути, если один не работает, вход через другой"
-	say "  4) Как настроить проброс порта на домашнем роутере (для «этот ПК»)"
-	say "  0) Назад"
+	ui_title "$(t pc_29 "$(pc_hub_desc)")"
+	say "$(t pc_105)"
+	say "$(t pc_106)"
+	say "$(t pc_107)"
+	say "$(t pc_108)"
+	say "$(t mn_32)"
 	ui_read
 	case "$UI_IN" in
 	4) ui_do pc_forward_hint "$(hc self SSH_PORT)" ;;
@@ -520,45 +524,23 @@ menu_pc_hub() {
 menu_server() {
 	ui_init
 	while :; do
-		ui_title "gpx $GPG_VERSION — сервер-посредник"
-		say "  1) Меню сервера (список роутеров, добавить, удалить, подключиться)"
-		say "  2) Установить / настроить сервер заново"
-		say "  3) Сменить тип устройства"
-		say "  q) Выход"
+		ui_title "$(t pc_109 "$GPG_VERSION")"
+		say "$(t pc_110)"
+		say "$(t pc_111)"
+		say "$(t pc_112)"
+		say "$(t lang_item 4)"
+		say "$(t pc_113)"
 		ui_read
 		case "$UI_IN" in
-		1) if command -v gpx-hub >/dev/null 2>&1; then sudo gpx-hub; else say "сначала пункт 2"; ui_pause; fi ;;
-		2) ui_do sudo sh "$GPG_ROOT/hub/gpx-hub" install ;;
+		1) if command -v gpx-hub >/dev/null 2>&1; then sudo gpx-hub --lang "$GPX_LANG_CUR"; else say "$(t pc_114)"; ui_pause; fi ;;
+		2) ui_do sudo sh "$GPG_ROOT/hub/gpx-hub" --lang "$GPX_LANG_CUR" install ;;
 		3) menu_switch_device; [ "$GPX_SWITCH" = 1 ] && return 0 ;;
+		4) lang_choose ;;
 		q | Q | 0) return 0 ;;
 		esac
 	done
 }
 
 help_pc() {
-	cat <<'EOF'
-Компьютер пользователя
-
-Как связываются устройства:
-  роутер ══туннель══► сервер-посредник ◄══ssh══ этот ПК
-  Оба подключаются к серверу САМИ (исходящее соединение), поэтому NAT на любой стороне не мешает.
-  Сервер — VPS или ПК с белым IP. Белый IP — у домашнего роутера, поэтому на нём нужен
-  проброс порта на этот ПК и закреплённый за ПК адрес (пункт 5 -> 4 покажет, что прописать).
-  Можно оба сразу (пункт 5 -> 3): роутер держит два туннеля, gpx сам берёт рабочий путь.
-  Роутер вставляет GPX-JOIN один раз, ответ GPX-OK приходит одной строкой на оба сервера.
-
-Первый раз:
-  5 -> выбрать VPS или «этот ПК»           (gpx-hub ставится автоматически)
-  на роутере: gpx -> 4 -> 1                (получить строку GPX-JOIN)
-  здесь: 6 -> вставить строку              (получить ответ GPX-OK)
-  на роутере: gpx -> 4 -> 2 -> вставить ответ
-  здесь: 4 -> отправить ключ (вход без пароля), 8 -> ssh gpx-ИМЯ из любого терминала
-          (при двух путях есть ещё ssh gpx-ИМЯ-vps — запасной путь через VPS)
-  здесь: 2 -> таблица всех роутеров: защита, обновления, роль, прошивка
-
-Подключения из ~/.ssh/config (например router, router2): пункт 9 и проверка в пункте 3.
-Туннель без имени (подключён вручную до gpx) виден как port-NNNN: пункт 7 даёт ему имя.
-
-Команды: gpx connect ИМЯ | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server]
-EOF
+	printf '%s\n' "$M_pc_txt_1"
 }

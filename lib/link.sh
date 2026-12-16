@@ -14,38 +14,38 @@ link_key_ensure() {
 	[ -f "$LINK_KEY" ] && return 0
 	need_root
 	run dropbearkey -t ed25519 -f "$LINK_KEY" >/dev/null 2>&1 ||
-		run dropbearkey -t rsa -s 2048 -f "$LINK_KEY" >/dev/null || die "не удалось создать ключ"
+		run dropbearkey -t rsa -s 2048 -f "$LINK_KEY" >/dev/null || die "$(t ln_1)"
 }
 
 link_key() {
 	link_key_ensure
 	[ "$DRY" = 1 ] && return 0
-	say "Публичный ключ этого роутера:"
+	say "$(t ln_2)"
 	link_pubkey
 	_rp=$(gcfg_get link.rport)
 	say ""
-	say "На точку встречи (ПК/VPS) добавьте строку ниже в файл ключей туннеля (по умолчанию /etc/ssh/rtunnel_keys)."
-	say "Префикс разрешает этому ключу держать туннель только на своём порту:"
-	say "restrict,port-forwarding,permitlisten=\"${_rp:-ПОРТ}\",permitopen=\"127.0.0.1:*\" $(link_pubkey)"
+	say "$(t ln_3)"
+	say "$(t ln_4)"
+	say "restrict,port-forwarding,permitlisten=\"${_rp:-PORT}\",permitopen=\"127.0.0.1:*\" $(link_pubkey)"
 }
 
 # gpguard link setup HOST[:PORT] RPORT [USER]
 link_setup() {
-	[ -n "$1" ] && [ -n "$2" ] || die "использование: gpguard link setup ХОСТ[:ПОРТ] УДАЛЁННЫЙ_ПОРТ [ПОЛЬЗОВАТЕЛЬ]"
+	[ -n "$1" ] && [ -n "$2" ] || die "$(t ln_5)"
 	_host=${1%%:*}
 	_port=22
 	case "$1" in *:*) _port=${1##*:} ;; esac
-	case "$_port$2" in *[!0-9]*) die "порты должны быть числами" ;; esac
+	case "$_port$2" in *[!0-9]*) die "$(t ln_6)" ;; esac
 	need_root
-	say "Будет: туннель к $_host:$_port (пользователь ${3:-rtunnel}), на точке встречи порт $2."
-	confirm "Сохранить настройку?" || return 1
+	say "$(t ln_7 "$_host" "$_port" "${3:-rtunnel}" "$2")"
+	confirm "$(t ln_8)" || return 1
 	gcfg_set "link.host=$_host"
 	gcfg_set "link.port=$_port"
 	gcfg_set "link.rport=$2"
 	gcfg_set "link.user=${3:-rtunnel}"
 	link_key
 	say ""
-	say "Дальше: добавьте ключ на сервер, затем gpx link on"
+	say "$(t ln_9)"
 }
 
 valid_name() { case "$1" in "" | *[!a-z0-9-]* | -*) return 1 ;; esac; [ ${#1} -le 32 ]; }
@@ -53,22 +53,22 @@ valid_port() { case "$1" in "" | *[!0-9]*) return 1 ;; esac; [ "$1" -ge 1 ] && [
 
 # Step 1: print a one-line request to paste into "gpx-hub add".
 link_join_request() { # NAME HOST[:PORT]
-	valid_name "$1" || die "имя: латинские буквы, цифры и '-', до 32 символов (например tbilisi)"
-	[ -n "$2" ] || die "нужен адрес сервера gpx-hub"
+	valid_name "$1" || die "$(t ln_10)"
+	[ -n "$2" ] || die "$(t ln_11)"
 	_hp=22
 	case "$2" in *:*) _hp=${2##*:} ;; esac
-	valid_port "$_hp" || die "порт ssh сервера должен быть числом"
+	valid_port "$_hp" || die "$(t ln_12)"
 	need_root
 	link_key_ensure
 	gcfg_set "link.name=$1"
 	gcfg_set "link.host=${2%%:*}"
 	gcfg_set "link.port=$_hp"
 	[ "$DRY" = 1 ] && return 0
-	say "Скопируйте строку ниже ЦЕЛИКОМ и вставьте на сервере: gpx-hub -> «Добавить роутер»"
+	say "$(t ln_13)"
 	say ""
 	say "GPX-JOIN v1 $1 $(link_pubkey | awk '{print $1, $2}')"
 	say ""
-	say "Сервер выдаст ответ GPX-OK ... — вставьте его здесь (меню 4 -> шаг 2 или: gpx link answer 'GPX-OK ...')."
+	say "$(t ln_14)"
 }
 
 # Step 2: one or two answers on one line (two when the PC registered the router on
@@ -80,25 +80,25 @@ link_join_answer() {
 	set +f
 	_plan="" _cnt=0
 	while [ $# -gt 0 ]; do
-		[ "$1" = GPX-OK ] && [ "${2:-}" = v1 ] && [ $# -ge 7 ] || die "это не ответ сервера (нужна строка: GPX-OK v1 ...)"
-		valid_name "$3" || die "в ответе неверное имя"
-		safe_hostname "$4" || die "в ответе неверный адрес сервера"
-		valid_port "$5" && valid_port "$7" || die "в ответе неверный порт"
-		valid_name "$6" || die "в ответе неверный пользователь"
+		[ "$1" = GPX-OK ] && [ "${2:-}" = v1 ] && [ $# -ge 7 ] || die "$(t ln_15)"
+		valid_name "$3" || die "$(t ln_16)"
+		safe_hostname "$4" || die "$(t ln_17)"
+		valid_port "$5" && valid_port "$7" || die "$(t ln_18)"
+		valid_name "$6" || die "$(t ln_19)"
 		_cnt=$((_cnt + 1))
-		[ "$_cnt" -le 2 ] || die "больше двух серверов не поддерживается"
+		[ "$_cnt" -le 2 ] || die "$(t ln_20)"
 		_plan="$_plan$3 $4 $5 $6 $7
 "
 		shift 7
 	done
 	_mine=$(gcfg_get link.name)
 	_new=$(printf '%s' "$_plan" | awk 'NR==1{print $1}')
-	[ -z "$_mine" ] || [ "$_mine" = "$_new" ] || warn "ответ для '$_new', а этот роутер назван '$_mine'"
+	[ -z "$_mine" ] || [ "$_mine" = "$_new" ] || warn "$(t ln_21 "$_new" "$_mine")"
 	need_root
 	printf '%s' "$_plan" | while read -r _n _h _p _u _r; do
-		say "Будет: постоянный туннель к $_h:$_p (пользователь $_u), там этот роутер = '$_n', порт $_r."
+		say "$(t ln_22 "$_h" "$_p" "$_u" "$_n" "$_r")"
 	done
-	confirm "Сохранить и включить?" || return 1
+	confirm "$(t ln_23)" || return 1
 	_first=1
 	printf '%s' "$_plan" | {
 		while read -r _n _h _p _u _r; do
@@ -140,10 +140,10 @@ link_install_init() {
 
 link_on() {
 	need_root
-	[ -n "$(gcfg_get link.host)" ] || die "сначала: gpguard link setup ХОСТ[:ПОРТ] УДАЛЁННЫЙ_ПОРТ"
-	[ -n "$(gcfg_get link.rport)" ] || die "нет порта на сервере: сначала шаг 2 (ответ сервера)"
-	say "Будет: постоянный туннель к $(gcfg_get link.host), запуск при загрузке."
-	confirm "Включить туннель?" || return 1
+	[ -n "$(gcfg_get link.host)" ] || die "$(t ln_24)"
+	[ -n "$(gcfg_get link.rport)" ] || die "$(t ln_25)"
+	say "$(t ln_26 "$(gcfg_get link.host)")"
+	confirm "$(t ln_27)" || return 1
 	link_start
 }
 
@@ -159,69 +159,69 @@ link_start() {
 
 link_off() {
 	need_root
-	confirm "Остановить туннель gpguard? (если вы сейчас зашли через него, связь оборвётся)" || return 1
+	confirm "$(t ln_28)" || return 1
 	gcfg_set link.enabled=0
-	[ -x "$LINK_INIT" ] || { say "туннель gpguard не установлен"; return 0; }
+	[ -x "$LINK_INIT" ] || { say "$(t ln_29)"; return 0; }
 	run "$LINK_INIT" stop
 	run "$LINK_INIT" disable
-	say "туннель gpguard остановлен"
+	say "$(t ln_30)"
 }
 
 link_running() { pgrep -f "dbclient.*-i $LINK_KEY" >/dev/null 2>&1; }
 link_running_to() { pgrep -f "dbclient.*-i $LINK_KEY.*@$1\$" >/dev/null 2>&1; }
 
 link_status() {
-	head1 "SSH-связь (обратный туннель)"
+	head1 "$(t ln_31)"
 	_h=$(gcfg_get link.host)
 	if [ -n "$_h" ]; then
-		info "имя на сервере: $(gcfg_get link.name)"
-		[ "$(gcfg_get link.enabled)" = 1 ] && info "автозапуск: включён" || info "автозапуск: выключен"
+		info "$(t ln_32 "$(gcfg_get link.name)")"
+		[ "$(gcfg_get link.enabled)" = 1 ] && info "$(t ln_33)" || info "$(t ln_34)"
 		for _s in $LINK_SECS; do
 			_h=$(gcfg_get "$_s.host")
 			[ -n "$_h" ] || continue
-			info "сервер: $(gcfg_get "$_s.user")@$_h:$(gcfg_get "$_s.port"), порт роутера на нём: $(gcfg_get "$_s.rport")"
-			if link_running_to "$_h"; then ok "туннель к $_h работает"; else bad "туннель к $_h не запущен"; fi
+			info "$(t ln_35 "$(gcfg_get "$_s.user")" "$_h" "$(gcfg_get "$_s.port")" "$(gcfg_get "$_s.rport")")"
+			if link_running_to "$_h"; then ok "$(t ln_36 "$_h")"; else bad "$(t ln_37 "$_h")"; fi
 		done
 	else
-		info "туннель gpguard не настроен"
+		info "$(t ln_38)"
 	fi
-	[ -f "$LINK_KEY" ] && info "ключ роутера: $LINK_KEY"
+	[ -f "$LINK_KEY" ] && info "$(t ln_39 "$LINK_KEY")"
 	_n=$(grep -c . "$DROPBEAR_AUTH" 2>/dev/null)
-	info "ключей с правом входа на роутер: ${_n:-0} ($DROPBEAR_AUTH)"
+	info "$(t ln_40 "${_n:-0}" "$DROPBEAR_AUTH")"
 	link_legacy_report
 }
 
 # Tunnels made by hand earlier (e.g. ssh/dbclient -R in rc.local).
 link_legacy_report() {
 	_p=$(ps w 2>/dev/null | grep -E '(dbclient|ssh|autossh) .*-R ' | grep -v -e grep -e "$LINK_KEY")
-	[ -n "$_p" ] && { info "работает другой обратный туннель (не gpguard):"; printf '%s\n' "$_p" | sed 's/^/        /'; }
+	[ -n "$_p" ] && { info "$(t ln_41)"; printf '%s\n' "$_p" | sed 's/^/        /'; }
 	for f in "$RC_LOCAL" /etc/crontabs/root "$INITD"/*; do
 		[ "$f" = "$LINK_INIT" ] && continue
-		grep -qE '(dbclient|ssh|autossh) .*-R ' "$f" 2>/dev/null && info "обратный туннель прописан в: $f"
+		grep -qE '(dbclient|ssh|autossh) .*-R ' "$f" 2>/dev/null && info "$(t ln_42 "$f")"
 	done
 	return 0
 }
 
 # Allow a key (PC or another router) to log into this router.
 link_authorize() {
-	[ -n "$1" ] || die "использование: gpguard link authorize 'ssh-ed25519 AAAA... комментарий'"
-	case "$1" in ssh-* | ecdsa-*) ;; *) die "это не похоже на публичный ключ SSH" ;; esac
+	[ -n "$1" ] || die "$(t ln_43)"
+	case "$1" in ssh-* | ecdsa-*) ;; *) die "$(t ln_44)" ;; esac
 	need_root
-	say "Будет: ключ '$(printf '%s' "$1" | cut -c1-40)...' получит вход на роутер под root без пароля."
-	confirm "Разрешить?" || return 1
+	say "$(t ln_45 "$(printf '%s' "$1" | cut -c1-40)")"
+	confirm "$(t ln_46)" || return 1
 	run mkdir -p "$(dirname "$DROPBEAR_AUTH")"
 	ensure_line "$DROPBEAR_AUTH" "$1"
 	run chmod 600 "$DROPBEAR_AUTH"
-	ok "ключ добавлен в $DROPBEAR_AUTH"
+	ok "$(t ln_47 "$DROPBEAR_AUTH")"
 }
 
 # From this router, SSH into another router that keeps its tunnel on the same jump host.
 link_ssh() {
-	[ -n "$1" ] || die "использование: gpguard link ssh УДАЛЁННЫЙ_ПОРТ_ДРУГОГО_РОУТЕРА [ПОЛЬЗОВАТЕЛЬ]"
-	case "$1" in "" | *[!0-9]*) die "порт должен быть числом" ;; esac
-	[ "$1" -ge 1 ] && [ "$1" -le 55535 ] || die "порт вне диапазона 1..55535"
+	[ -n "$1" ] || die "$(t ln_48)"
+	case "$1" in "" | *[!0-9]*) die "$(t ln_49)" ;; esac
+	[ "$1" -ge 1 ] && [ "$1" -le 55535 ] || die "$(t ln_50)"
 	_h=$(gcfg_get link.host)
-	[ -n "$_h" ] || die "сначала: gpguard link setup"
+	[ -n "$_h" ] || die "$(t ln_51)"
 	_lp=$(($1 + LINK_LOCAL_BASE)) # own local port per remote router
 	dbclient -N -T -y -K 30 -i "$LINK_KEY" -p "$(gcfg_get link.port)" \
 		-L "127.0.0.1:$_lp:127.0.0.1:$1" "$(gcfg_get link.user)@$_h" &

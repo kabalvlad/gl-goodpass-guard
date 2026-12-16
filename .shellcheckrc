@@ -1,2 +1,5 @@
 # Sourced modules share variables; A&&B||C is used only for printing.
 disable=SC3043,SC2034,SC2015,SC2009,SC2016,SC2013,SC2029
+# UI strings (M_*) come from the sourced lang/*.sh catalogs (SC2154) and are printf
+# formats by design (SC2059); catalogs are data, "~/" there is text (SC2088).
+disable=SC2154,SC2059,SC2088,SC2005

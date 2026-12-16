@@ -30,7 +30,7 @@ Router (SSH terminal or GoodCloud → Terminal), computer or VPS — the same co
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)"
 ```
 
-After installing, gpx asks **once** what this device is and remembers the answer:
+After installing, gpx asks **once** for the interface language (Русский, English, 中文, Español), then what this device is, and remembers the answers:
 
 ```
   1) Router (GL.iNet modem)      — protection, updates, tunnel to the server
@@ -38,13 +38,12 @@ After installing, gpx asks **once** what this device is and remembers the answer
   3) Meeting server              — VPS or PC with a public IP that connects everyone
 ```
 
-After that just run `gpx`. Change the type from the menu or with `gpx device router|pc|server`.
+After that just run `gpx`. Change the type from the menu or with `gpx device router|pc|server`, the language with the "Language" item or `gpx lang ru|en|zh|es`.
 
 - Installing **changes nothing**: you turn protection, update blocking and tunnels on yourself.
+- **Autostart.** On a router the tunnel and protection come back by themselves after a reboot. On the server gpx turns on sshd autostart, so routers reconnect by themselves. Nothing starts on the computer: the menu is only for viewing and logging in.
 - On a router gpx goes to `/etc/gpguard` and survives reboots and firmware upgrades. On a computer it goes to `~/.local/share/gpx`, no root needed.
 - Update: menu item "Update gpx" or `gpx update`.
-
-> The program interface is in Russian.
 
 ---
 
@@ -117,7 +116,7 @@ Anything that changes protection, role or access first says what will change and
 
 ## Security
 
-- The installer downloads code from GitHub over HTTPS and runs it. There is no signature. Pin a tag to get the same version everywhere: `sh -c "$(curl -fsSL .../install.sh)" - v0.5.0`.
+- The installer downloads code from GitHub over HTTPS and runs it. There is no signature. Pin a tag to get the same version everywhere: `sh -c "$(curl -fsSL .../install.sh)" - v0.6.0`.
 - On the server every router has its own key and port (`restrict,port-forwarding,permitlisten="PORT"`), so it cannot take another router's port. `rtunnel` has no shell and no password.
 - The router accepts the server's host key on first connection, like `ssh` does. Connect the first time when you are sure the address is your server.
 - The router key `/etc/gpguard/id_dropbear` ends up in router settings backups. If a backup leaks: `gpx-hub remove NAME` and connect the router again.

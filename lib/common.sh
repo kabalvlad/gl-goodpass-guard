@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # Common helpers for gpguard. POSIX sh / busybox ash.
 
-GPG_VERSION="0.5.0"
+GPG_VERSION="0.6.0"
 
 # Paths are overridable so tests can run against a fake root.
 GPG_ROOT=${GPG_ROOT:-/etc/gpguard}
@@ -42,15 +42,15 @@ confirm() {
 	printf '%s [y/N] ' "$1"
 	answer=""
 	read -r answer || answer="" # no input -> cancel
-	case "$answer" in y | Y | yes | YES | д | Д | да | Да) return 0 ;; esac
-	say "Отменено."
+	case "$answer" in y | Y | yes | YES | д | Д | да | Да | s | S | sí | si | Sí | 是 | 好) return 0 ;; esac
+	say "$(t cm_1)"
 	return 1
 }
 
 need_root() {
 	[ "$DRY" = 1 ] && return 0
 	# GPG_UID: test hook (busybox may run its builtin "id" instead of a mock)
-	[ "${GPG_UID:-$(id -u 2>/dev/null)}" = 0 ] || die "нужны права root (запустите на роутере под root)"
+	[ "${GPG_UID:-$(id -u 2>/dev/null)}" = 0 ] || die "$(t cm_2)"
 }
 
 have() { command -v "$1" >/dev/null 2>&1; }
