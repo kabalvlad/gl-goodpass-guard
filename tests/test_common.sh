@@ -46,7 +46,7 @@ test_cli_help_and_unknown_command() {
 	assert_contains "$out" "gpx noupdate on|off|status"
 	gpg nonsense >/dev/null 2>&1 && fail "unknown command must fail"
 	gpg protect bogus >/dev/null 2>&1 && fail "unknown action must fail"
-	assert_eq "$(gpg version)" "gpx 0.6.1"
+	assert_eq "$(gpg version)" "gpx 0.6.2"
 }
 
 test_status_runs_on_empty_router() {
@@ -55,4 +55,16 @@ test_status_runs_on_empty_router() {
 	assert_contains "$out" "=== Запрет обновлений ==="
 	assert_contains "$out" "=== Роль GoodPass ==="
 	assert_contains "$out" "=== SSH-связь (обратный туннель) ==="
+}
+
+# OpenWrt busybox is built without character classes: tr -d '[:space:]' deletes
+# the letters s,p,a,c,e (secondary -> ondry). Keep classes out of the code.
+test_no_character_classes_for_busybox() {
+	hits=$(grep -n '\[:[a-z]*:\]' "$REPO/gpguard" "$REPO"/lib/*.sh "$REPO/hub/gpx-hub" "$REPO"/files/* "$REPO/install.sh")
+	[ -z "$hits" ] || fail "character class found (breaks on OpenWrt busybox): $hits"
+}
+
+test_role_secondary_is_read_whole() {
+	printf 'secondary\n' >"$MOCK_OUT/mptun_tools"
+	assert_contains "$(gpg status 2>&1)" "secondary"
 }

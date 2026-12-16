@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # Common helpers for gpguard. POSIX sh / busybox ash.
 
-GPG_VERSION="0.6.1"
+GPG_VERSION="0.6.2"
 
 # Paths are overridable so tests can run against a fake root.
 GPG_ROOT=${GPG_ROOT:-/etc/gpguard}
@@ -127,5 +127,5 @@ tunnel_up() { ip link show mptun0 2>/dev/null | grep -q '[<,]UP[,>]'; }
 
 goodpass_identity() {
 	have mptun_tools || { echo "unknown"; return 0; }
-	mptun_tools get_IPRB_identity 2>/dev/null | tr -d '[:space:]' | grep . || echo "unknown"
+	mptun_tools get_IPRB_identity 2>/dev/null | tr -d ' \t\r\n' | grep . || echo "unknown"
 }

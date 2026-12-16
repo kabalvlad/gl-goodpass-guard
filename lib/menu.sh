@@ -47,8 +47,8 @@ protect_state() {
 router_summary() {
 	if nu_all_listed; then _nu=on; else _nu=off; fi
 	printf 'model=%s fw=%s role=%s protect=%s noupdate=%s\n' \
-		"$(tr -d '[:space:]' <"$HW_MODEL_FILE" 2>/dev/null || echo ?)" \
-		"$(tr -d '[:space:]' </etc/glversion 2>/dev/null || echo ?)" \
+		"$(tr -d ' \t\r\n' <"$HW_MODEL_FILE" 2>/dev/null || echo ?)" \
+		"$(tr -d ' \t\r\n' </etc/glversion 2>/dev/null || echo ?)" \
 		"$(goodpass_identity)" "$(protect_state)" "$_nu"
 }
 
@@ -203,7 +203,7 @@ menu_link() {
 
 menu_link_request() {
 	_dn=$(gcfg_get link.name)
-	[ -n "$_dn" ] || _dn=$(hostname | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-')
+	[ -n "$_dn" ] || _dn=$(hostname | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-')
 	printf "$M_mn_54" "$_dn"
 	read -r _n || _n=""
 	[ -n "$_n" ] || _n=$_dn

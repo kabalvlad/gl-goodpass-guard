@@ -8,7 +8,7 @@ HW_MODEL_FILE=${HW_MODEL_FILE:-/proc/gl-hw-info/model}
 ROLE_ANCHOR='mt6000|be9300' # known part of the primary list (fw 4.11.1)
 
 role_model() {
-	_mm=$(tr -d '[:space:]' <"$HW_MODEL_FILE" 2>/dev/null)
+	_mm=$(tr -d ' \t\r\n' <"$HW_MODEL_FILE" 2>/dev/null)
 	case "$_mm" in "" | *[!a-z0-9_-]*) echo unknown ;; *) echo "$_mm" ;; esac
 }
 

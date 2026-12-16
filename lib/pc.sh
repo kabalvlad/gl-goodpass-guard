@@ -26,7 +26,7 @@ safe_user() { case "$1" in "" | *[!A-Za-z0-9._-]* | -*) return 1 ;; esac; }
 pc_conf_migrate() {
 	_m=$(pc_get HUB_MODE)
 	case "$_m" in self | vps) ;; *) return 0 ;; esac
-	_pre=$(printf '%s' "$_m" | tr '[:lower:]' '[:upper:]')
+	_pre=$(printf '%s' "$_m" | tr 'a-z' 'A-Z')
 	[ -z "$(pc_get "${_pre}_HOST")" ] && [ -n "$(pc_get HUB_HOST)" ] || return 0
 	pc_set "${_pre}_HOST" "$(pc_get HUB_HOST)"
 	pc_set "${_pre}_SSH_PORT" "$(pc_get HUB_SSH_PORT)"
@@ -34,7 +34,7 @@ pc_conf_migrate() {
 	return 0
 }
 
-hc() { pc_get "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')_$2"; } # hc self|vps HOST|SSH_PORT|ADMIN
+hc() { pc_get "$(printf '%s' "$1" | tr 'a-z' 'A-Z')_$2"; } # hc self|vps HOST|SSH_PORT|ADMIN
 
 pc_hubs() { # active hubs, preferred first
 	pc_conf_migrate
