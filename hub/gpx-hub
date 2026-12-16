@@ -4,7 +4,7 @@
 # Install (one line, as a sudo user):
 #   sudo sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub)" gpx-hub install
 
-HUB_VERSION="0.3.0"
+HUB_VERSION="0.4.0"
 HUB_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub"
 HUB_DIR=${HUB_DIR:-/etc/gpx-hub}
 HUB_BIN=${HUB_BIN:-/usr/local/bin/gpx-hub}
@@ -147,7 +147,19 @@ hub_list_raw() {
 		if port_online "$_p"; then _s=online; else _s=offline; fi
 		printf '%s\t%s\t%s\n' "$_n" "$_p" "$_s"
 	done <"$HUB_NODES" 2>/dev/null
+	for _p in $(hub_unnamed_ports); do printf 'port-%s\t%s\tonline\n' "$_p" "$_p"; done
 	return 0
+}
+
+# Live tunnels (loopback listeners in the router port range) that have no name yet,
+# e.g. a router connected by hand before gpx.
+hub_unnamed_ports() {
+	ss -Hltn 2>/dev/null | awk -v lo="$HUB_PORT_BASE" -v hi="$((HUB_PORT_BASE + 200))" '{
+		n = split($4, a, ":"); p = a[n]
+		if ($4 ~ /^(127\.0\.0\.1|\[::1\]):/ && p >= lo && p <= hi) print p }' | sort -un |
+		while read -r _p; do
+			awk -F"$T" -v p="$_p" '$2==p{f=1} END{exit !f}' "$HUB_NODES" 2>/dev/null || echo "$_p"
+		done
 }
 
 hub_list() {
@@ -160,6 +172,10 @@ hub_list() {
 		if port_online "$_p"; then _s="✓ online"; else _s="✗ offline"; fi
 		printf '%-3s %-20s %-6s %-9s %s\n' "$_i" "$_n" "$_p" "$_s" "$_d"
 	done <"$HUB_NODES" 2>/dev/null
+	for _p in $(hub_unnamed_ports); do
+		_i=$((_i + 1))
+		printf '%-3s %-20s %-6s %-9s %s\n' "$_i" "port-$_p" "$_p" "✓ online" "без имени: gpx-hub import ИМЯ $_p"
+	done
 	[ "$_i" -gt 0 ] || say "(пусто: добавьте роутер)"
 	_u=$(grep -c -v ' gpx:[a-z0-9-]*$' "$HUB_KEYS" 2>/dev/null)
 	[ "${_u:-0}" -gt 0 ] && say "ключей без имени (настроены вручную): $_u — внести в список: gpx-hub import ИМЯ ПОРТ"

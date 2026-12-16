@@ -1,0 +1,135 @@
+[Русский](README.md) | **English** | [中文](README.zh.md) | [Íslenska](README.is.md)
+
+# gpx — protection and remote access for GL.iNet routers with GoodPass
+
+## About
+
+**gpx** is one console program with a simple numbered menu (1, 2, 3…) for three kinds of devices:
+
+| Device | What gpx does |
+|---|---|
+| **Router** GL.iNet (modem) | Sends all internet traffic of the devices behind it only through the encrypted GoodPass tunnel. If the tunnel goes down, there is no internet and the real IP never leaks (kill switch). Blocks unwanted firmware updates, changes the GoodPass role, keeps a permanent SSH tunnel to your server |
+| **User computer** | Shows every router connected through gpx tunnels and its state: online/offline, protection, updates, role, firmware. Opens SSH to any router with one command, checks connectivity |
+| **Meeting server** | A VPS or a PC with a public IP. Routers and computers meet there, even when all of them are behind NAT |
+
+### Why
+
+- **Keep your real IP hidden.** Devices behind the router reach the internet only through the chosen GoodPass node, for example in another country. If the tunnel breaks, the internet stops instead of going out directly.
+- **No manual setup.** What used to be a long guide with dozens of commands is now one menu item with a built-in check.
+- **Reach far-away routers.** A router at a relative's home or in another country usually sits behind the provider's NAT and cannot be reached. gpx keeps a tunnel to your server, and you log in by name: `ssh gpx-tbilisi`.
+- **See everything at once.** From your computer you see which routers are online and whether their protection is on.
+- **Already configured routers.** gpx recognises a setup that was done by hand earlier and does not break it.
+
+---
+
+## Install — one line on any device
+
+Router (SSH terminal or GoodCloud → Terminal), computer or VPS — the same command:
+
+```sh
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/install.sh)"
+```
+
+After installing, gpx asks **once** what this device is and remembers the answer:
+
+```
+  1) Router (GL.iNet modem)      — protection, updates, tunnel to the server
+  2) User computer               — SSH to routers, connectivity checks
+  3) Meeting server              — VPS or PC with a public IP that connects everyone
+```
+
+After that just run `gpx`. Change the type from the menu or with `gpx device router|pc|server`.
+
+- Installing **changes nothing**: you turn protection, update blocking and tunnels on yourself.
+- On a router gpx goes to `/etc/gpguard` and survives reboots and firmware upgrades. On a computer it goes to `~/.local/share/gpx`, no root needed.
+- Update: menu item "Update gpx" or `gpx update`.
+
+> The program interface is in Russian.
+
+---
+
+## Router menu
+
+| Item | What it does |
+|---|---|
+| 1. Protection | Lock 1: no direct lan→wan path. Lock 2 (`KS_FWD`): "tunnel only", works even if lock 1 is opened. DNS lock, IPv6 and UPnP off. Check, live test with a "virtual client", per-device traffic (tunnel / bypass) |
+| 2. Updates | The router does not check or download updates unless you say so. GoodCloud keeps working |
+| 3. Role | Make an MT3000 a GoodPass node (firmware 4.11.1 does not allow it) or a client, with rollback |
+| 4. SSH access | Permanent tunnel to the meeting server. Connecting takes two copy-pastes |
+
+## Computer menu
+
+The main screen lists the routers connected through gpx tunnels (online / offline). Menu items: connect to a router, detailed table, connectivity check, send your key to a router (password-less login), set up the meeting server, add a router, name an unnamed tunnel, update `~/.ssh/config`, other hosts from `~/.ssh/config`.
+
+```
+#   ROUTER           LINK       PROTECTION    UPDATES      ROLE     FIRMWARE
+1   tbilisi          ✓ online   ✓ on          ✓ blocked    client   4.11.1
+2   minsk            ✗ offline  -
+```
+
+---
+
+## SSH to far-away routers through the meeting server
+
+```
+ computer ──ssh──► meeting server ◄══tunnel══ router "tbilisi"
+                   (public IP)    ◄══tunnel══ router "minsk"
+```
+
+Both the router and the computer connect to the server **themselves** (outgoing connections), so NAT on either side does not matter.
+
+| Meeting server | When | How |
+|---|---|---|
+| **This computer** | it has a public IP, or the provider's router forwards a port to it | computer: `gpx` → 5 → 2 |
+| **VPS** | the computer has no public IP | computer: `gpx` → 5 → 1 (gpx installs itself on the VPS) |
+
+The server gets a user `rtunnel`: no password, no shell, tunnels only, one port per router. Needs Linux with OpenSSH 8.2+.
+
+### Connect a router — two copy-pastes
+
+1. **Router:** `gpx` → 4 → 1. Enter a name (e.g. `tbilisi`) and the server address. You get a line `GPX-JOIN v1 tbilisi ssh-ed25519 AAAA...`
+2. **Computer:** `gpx` → 6, paste that line. You get the answer `GPX-OK v1 tbilisi 203.0.113.10 22 rtunnel 2223`
+3. **Router:** `gpx` → 4 → 2, paste the answer. The tunnel comes up and restores itself after drops and reboots.
+
+Then on the computer: `gpx` → 4 (password-less login), `gpx` → 8, and `ssh gpx-tbilisi` works from any terminal.
+A router that was connected by hand before gpx shows up as `port-2223`; item 7 gives it a name without changing anything.
+
+---
+
+## Commands without the menu
+
+```text
+gpx | gpx device [router|pc|server] | help | version | update [version]
+Computer:  gpx routers [--full] | connect NAME | net-check
+Router:    gpx status | check | summary | protect on|off|status | test up|run|down|clients
+           gpx noupdate on|off|status | role status|node|client|restore
+           gpx link request NAME SERVER[:PORT] | answer 'GPX-OK ...' | on | off | status
+Server:    gpx-hub list | add 'GPX-JOIN ...' | ssh NAME | remove NAME | import NAME PORT | init
+```
+
+Flags before the command: `-n` shows what would be done without changing anything; `-y` skips questions.
+Anything that changes protection, role or access first says what will change and asks `[y/N]`.
+
+## Security
+
+- The installer downloads code from GitHub over HTTPS and runs it. There is no signature. Pin a tag to get the same version everywhere: `sh -c "$(curl -fsSL .../install.sh)" - v0.4.0`.
+- On the server every router has its own key and port (`restrict,port-forwarding,permitlisten="PORT"`), so it cannot take another router's port. `rtunnel` has no shell and no password.
+- The router accepts the server's host key on first connection, like `ssh` does. Connect the first time when you are sure the address is your server.
+- The router key `/etc/gpguard/id_dropbear` ends up in router settings backups. If a backup leaks: `gpx-hub remove NAME` and connect the router again.
+- "Send key" / "Allow key" give that key **root** on the router. Use only your own keys.
+
+## Limitations
+
+- `curl ifconfig.me` in the router console shows the provider IP: that is the router's own traffic, not a leak. Test devices with menu 1 → 4.
+- Port forwarding to devices behind the router does not work while protection is on.
+- A device with a second internet path (mobile data, another Wi-Fi) bypasses the router.
+- Tested on GL-MT3000 with firmware 4.11.x. Other GL.iNet models will likely work but were not tested.
+
+## Development
+
+```sh
+sh tests/run.sh                                         # tests: mocks instead of uci, iptables, ssh
+SHELL_UNDER_TEST="busybox sh" busybox sh tests/run.sh   # like on the router
+```
+
+POSIX sh: runs in busybox ash (router), dash and bash. MIT license.

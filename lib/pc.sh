@@ -47,14 +47,14 @@ pc_hub() {
 # name<TAB>port<TAB>status
 pc_nodes() { pc_hub nosudo list --raw 2>/dev/null; }
 
-pc_ssh_to() { # NAME PORT [extra ssh args...]
-	_n=$1 _p=$2
-	shift 2
-	if [ "$(pc_get HUB_MODE)" = vps ]; then
-		ssh -J "$(pc_vps_target):$(pc_get HUB_SSH_PORT)" -o "HostKeyAlias=gpx-$_n" -p "$_p" "$@" root@127.0.0.1
-	else
-		ssh -o "HostKeyAlias=gpx-$_n" -p "$_p" "$@" root@127.0.0.1
-	fi
+# pc_ssh_to NAME PORT [REMOTE_COMMAND] [batch] — options first, then host, then the command.
+# "batch" adds non-interactive options (checks, summaries).
+pc_ssh_to() {
+	_n=$1 _p=$2 _cmd=${3:-} _batch=${4:-}
+	set -- -o "HostKeyAlias=gpx-$_n" -p "$_p"
+	[ "$(pc_get HUB_MODE)" = vps ] && set -- -J "$(pc_vps_target):$(pc_get HUB_SSH_PORT)" "$@"
+	[ "$_batch" = batch ] && set -- "$@" -o BatchMode=yes -o ConnectTimeout=8
+	if [ -n "$_cmd" ]; then ssh "$@" root@127.0.0.1 "$_cmd"; else ssh "$@" root@127.0.0.1; fi
 }
 
 pc_node_port() { pc_nodes | awk -F'\t' -v n="$1" '$1==n{print $2}'; }
@@ -72,26 +72,89 @@ pc_direct_hosts() {
 		grep -v -e '[*?]' -e '^gpx-'
 }
 
+# Short list for the main screen: routers connected through our tunnels.
 pc_list() {
-	_any=0
-	if [ -n "$(pc_get HUB_MODE)" ]; then
-		say "Через сервер-посредник ($(pc_hub_desc)):"
-		_nodes=$(pc_nodes)
-		if [ -n "$_nodes" ]; then
-			printf '%s\n' "$_nodes" | awk -F'\t' '{printf "      %-20s порт %-6s %s\n", $1, $2, ($3=="online" ? "✓ online" : "✗ offline")}'
-			_any=1
-		else
-			say "      (роутеров нет или сервер недоступен)"
+	if [ -z "$(pc_get HUB_MODE)" ]; then
+		say "  Сервер-посредник не настроен — пункт 5. Роутеров через туннели пока нет."
+		return 0
+	fi
+	_nodes=$(pc_nodes)
+	if [ -z "$_nodes" ]; then
+		say "  Роутеров нет (или сервер недоступен: пункт 3)."
+		return 0
+	fi
+	printf '%s\n' "$_nodes" | while IFS="$(printf '\t')" read -r _n _p _s; do
+		if [ "$_s" = online ]; then _st="✓ online"; else _st="✗ offline"; fi
+		say "  $(pad "$_n" 20) порт $(pad "$_p" 6) $_st"
+	done
+}
+
+# Full table: asks every online router for its state (gpx summary) over SSH.
+pc_table() {
+	[ -n "$(pc_get HUB_MODE)" ] || { say "Сервер-посредник не настроен — пункт 5."; return 0; }
+	_nodes=$(pc_nodes)
+	[ -n "$_nodes" ] || { say "Роутеров нет (или сервер недоступен)."; return 0; }
+	say "$(pad "#" 4)$(pad РОУТЕР 17)$(pad СВЯЗЬ 11)$(pad ЗАЩИТА 14)$(pad ОБНОВЛЕНИЯ 13)$(pad РОЛЬ 9)ПРОШИВКА"
+	_i=0
+	printf '%s\n' "$_nodes" | while IFS="$(printf '\t')" read -r _n _p _s; do
+		_i=$((_i + 1))
+		if [ "$_s" != online ]; then
+			say "$(pad "$_i" 4)$(pad "$_n" 17)$(pad "✗ offline" 11)-"
+			continue
 		fi
-	fi
+		_sum=$(pc_ssh_to "$_n" "$_p" 'gpx summary' batch </dev/null 2>/dev/null)
+		if [ -z "$_sum" ]; then
+			say "$(pad "$_i" 4)$(pad "$_n" 17)$(pad "✓ online" 11)? нет входа по ключу (пункт 4) или gpx не установлен"
+			continue
+		fi
+		say "$(pad "$_i" 4)$(pad "$_n" 17)$(pad "✓ online" 11)$(pad "$(sum_label protect "$(sum_get protect "$_sum")")" 14)$(pad "$(sum_label noupdate "$(sum_get noupdate "$_sum")")" 13)$(pad "$(sum_label role "$(sum_get role "$_sum")")" 9)$(sum_get fw "$_sum")"
+	done
+}
+
+# pad TEXT WIDTH: left-align by visible characters (Cyrillic/✓ take 1 column, not 2-3 bytes)
+pad() {
+	printf '%s' "$1" | LC_ALL=C awk -v w="$2" '{ t = $0; gsub(/[\200-\277]/, "", t)
+		n = w - length(t); if (n < 1) n = 1; s = $0; for (i = 0; i < n; i++) s = s " "; printf "%s", s }'
+}
+
+sum_get() { printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -1; }
+sum_label() {
+	case "$1:$2" in
+	protect:on) printf '✓ включена' ;;
+	protect:off) printf '✗ выключена' ;;
+	protect:partial) printf '! частично' ;;
+	protect:node) printf 'нода' ;;
+	noupdate:on) printf '✓ запрет' ;;
+	noupdate:off) printf 'разрешены' ;;
+	role:primary) printf 'нода' ;;
+	role:secondary) printf 'клиент' ;;
+	*) printf '%s' "${2:--}" ;;
+	esac
+}
+
+# Other hosts set up by hand in ~/.ssh/config (not gpx tunnels).
+pc_direct_list() {
 	_d=$(pc_direct_hosts)
-	if [ -n "$_d" ]; then
-		say "Напрямую (из ~/.ssh/config):"
-		printf '%s\n' "$_d" | sed 's/^/      /'
-		_any=1
-	fi
-	[ "$_any" = 1 ] || say "Пока не к чему подключаться: настройте сервер-посредник (пункт 5)."
-	return 0
+	if [ -z "$_d" ]; then say "В ~/.ssh/config других подключений нет."; return 0; fi
+	say "Подключения из ~/.ssh/config (напрямую, не через gpx):"
+	printf '%s\n' "$_d" | awk '{printf "  %d) %s\n", NR, $0}'
+	printf '\nНомер для подключения (Enter — назад): '
+	read -r _c || return 0
+	case "$_c" in "" | *[!0-9]*) return 0 ;; esac
+	_h=$(printf '%s\n' "$_d" | sed -n "${_c}p")
+	[ -n "$_h" ] && ssh "$_h"
+}
+
+# Give a name to a live tunnel without a name (shown as port-NNNN).
+pc_import() {
+	printf 'Порт туннеля без имени (например 2223): '; read -r _p || _p=""
+	printf 'Имя для него (например router2): '; read -r _n || _n=""
+	valid_port "$_p" && valid_name "$_n" || die "порт — число, имя — латиница, цифры, '-'"
+	case "$(pc_get HUB_MODE)" in
+	self) sudo "$HUB_LOCAL" import "$_n" "$_p" ;;
+	vps) ssh -t -o ConnectTimeout=10 -p "$(pc_get HUB_SSH_PORT)" "$(pc_vps_target)" "sudo gpx-hub import $_n $_p" ;;
+	*) die "сервер-посредник не настроен: пункт 5" ;;
+	esac
 }
 
 pc_check() {
@@ -108,7 +171,7 @@ pc_check() {
 	head1 "Роутеры"
 	pc_nodes | while IFS="$(printf '\t')" read -r _n _p _s; do
 		if [ "$_s" != online ]; then bad "$_n: offline (туннель роутера не поднят)"; continue; fi
-		if pc_ssh_to "$_n" "$_p" -o BatchMode=yes -o ConnectTimeout=8 true </dev/null 2>/dev/null; then
+		if pc_ssh_to "$_n" "$_p" true batch </dev/null 2>/dev/null; then
 			ok "$_n: online, вход по ключу работает"
 		else
 			warn "$_n: online, но вход только по паролю (пункт 4 — отправить ключ)"
@@ -202,8 +265,8 @@ pc_sshconfig_block() {
 	say "# <<< gpx <<<"
 }
 
-pc_pick_router() { # prints chosen name
-	_names=$( { pc_nodes | cut -f1; pc_direct_hosts; } | grep .)
+pc_pick_router() { # prints chosen name (gpx routers only)
+	_names=$(pc_nodes | cut -f1 | grep .)
 	[ -n "$_names" ] || { say "нет роутеров" >&2; return 1; }
 	printf '%s\n' "$_names" | awk '{printf "  %d) %s\n", NR, $0}' >&2
 	printf 'Номер или имя: ' >&2
@@ -216,27 +279,33 @@ menu_pc() {
 	while :; do
 		ui_title "gpx $GPG_VERSION — компьютер пользователя"
 		say "  Сервер-посредник: $(pc_hub_desc)"
+		say "  Роутеры через туннели gpx:"
+		pc_list
 		ui_line
 		say "  1) Подключиться к роутеру по SSH"
-		say "  2) Список роутеров (online / offline)"
-		say "  3) Проверить связь: пинг сервера, порт SSH, роутеры"
+		say "  2) Роутеры подробно: защита, обновления, роль, прошивка"
+		say "  3) Проверить связь: пинг сервера, порт SSH, вход на роутеры"
 		say "  4) Отправить мой ключ на роутер (вход без пароля)"
 		say "  5) Настроить сервер-посредник (VPS или этот ПК с белым IP)"
-		say "  6) Добавить роутер на сервер (вставить GPX-JOIN)"
-		say "  7) Обновить ~/.ssh/config (ssh gpx-ИМЯ)"
-		say "  8) Сменить тип устройства"
+		say "  6) Добавить роутер (вставить GPX-JOIN)"
+		say "  7) Дать имя туннелю без имени (port-NNNN)"
+		say "  8) Обновить ~/.ssh/config (ssh gpx-ИМЯ)"
+		say "  9) Другие подключения из ~/.ssh/config"
+		say "  d) Сменить тип устройства"
 		say ""
 		say "  h) Справка   q) Выход"
 		ui_read
 		case "$UI_IN" in
 		1) _r=$(pc_pick_router) && [ -n "$_r" ] && (pc_connect "$_r"); ui_pause ;;
-		2) ui_do pc_list ;;
+		2) ui_do pc_table ;;
 		3) ui_do pc_check ;;
 		4) _r=$(pc_pick_router) && [ -n "$_r" ] && (pc_send_key "$_r"); ui_pause ;;
 		5) menu_pc_hub ;;
 		6) ui_do pc_add_router ;;
-		7) ui_do pc_sshconfig_update ;;
-		8) menu_switch_device; [ "$GPX_SWITCH" = 1 ] && return 0 ;;
+		7) ui_do pc_import ;;
+		8) ui_do pc_sshconfig_update ;;
+		9) (pc_direct_list); ui_pause ;;
+		d | D) menu_switch_device; [ "$GPX_SWITCH" = 1 ] && return 0 ;;
 		h | H | '?') ui_do help_pc ;;
 		q | Q | 0) return 0 ;;
 		esac
@@ -287,10 +356,12 @@ help_pc() {
   на роутере: gpx -> 4 -> 1                (получить строку GPX-JOIN)
   здесь: 6 -> вставить строку              (получить ответ GPX-OK)
   на роутере: gpx -> 4 -> 2 -> вставить ответ
-  здесь: 4 -> отправить ключ (вход без пароля), 7 -> ssh gpx-ИМЯ из любого терминала
+  здесь: 4 -> отправить ключ (вход без пароля), 8 -> ssh gpx-ИМЯ из любого терминала
+  здесь: 2 -> таблица всех роутеров: защита, обновления, роль, прошивка
 
-Подключения из ~/.ssh/config (например router, router2) тоже видны в пунктах 1 и 3.
+Подключения из ~/.ssh/config (например router, router2): пункт 9 и проверка в пункте 3.
+Туннель без имени (подключён вручную до gpx) виден как port-NNNN: пункт 7 даёт ему имя.
 
-Команды: gpx connect ИМЯ | gpx routers | gpx net-check | gpx device [router|pc|server]
+Команды: gpx connect ИМЯ | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server]
 EOF
 }

@@ -86,3 +86,16 @@ test_hub_init_rejects_unsafe_host() {
 	printf 'x;reboot\n22\n' | hub init >/dev/null 2>&1 && fail "unsafe host accepted"
 	[ ! -f "$HUB_DIR/hub.conf" ] || ! grep -q reboot "$HUB_DIR/hub.conf" || fail "unsafe host saved"
 }
+
+test_hub_shows_unnamed_live_tunnel() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	printf 'LISTEN 0 128 127.0.0.1:2223 0.0.0.0:*\nLISTEN 0 128 127.0.0.1:2230 0.0.0.0:*\nLISTEN 0 128 0.0.0.0:2240 0.0.0.0:*\nLISTEN 0 128 127.0.0.1:22 0.0.0.0:*\n' >"$MOCK_OUT/$(mock_key ss -Hltn)"
+	out=$(hub list --raw)
+	assert_contains "$out" "port-2230	2230	online"
+	assert_not_contains "$out" "port-2223" "registered port shown as unnamed"
+	assert_not_contains "$out" "port-2240" "public listener is not a tunnel"
+	assert_not_contains "$out" "port-22	"
+	hub import router2 2230 >/dev/null
+	assert_not_contains "$(hub list --raw)" "port-2230"
+}

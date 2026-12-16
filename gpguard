@@ -20,7 +20,7 @@ gpx — защита роутера GL.iNet + GoodPass
   gpx device [router|pc|server]   показать / сменить тип устройства
 
 Компьютер пользователя:
-  gpx routers                  список роутеров (через сервер и напрямую)
+  gpx routers [--full]         роутеры через туннели (--full: защита, обновления, роль)
   gpx connect ИМЯ              зайти на роутер по SSH
   gpx net-check                пинг сервера-посредника, порт SSH, роутеры
 
@@ -161,9 +161,10 @@ main() {
 	case "$_cmd" in
 	menu) menu_start ;;
 	device) if [ -n "$1" ]; then dev_set "$1"; else say "Тип устройства: $(dev_label "$(dev_get)")"; fi ;;
-	routers) pc_list ;;
+	routers) if [ "$1" = --full ]; then pc_table; else pc_list; pc_direct_hosts | sed 's/^/  (напрямую) /'; fi ;;
 	connect) [ -n "$1" ] || die "использование: gpx connect ИМЯ"; pc_connect "$1" ;;
 	net-check) pc_check ;;
+	summary) router_summary ;;
 	status) cmd_status ;;
 	check) protect_status; [ "$GPG_FAILS" = 0 ] ;;
 	boot) cmd_boot ;;

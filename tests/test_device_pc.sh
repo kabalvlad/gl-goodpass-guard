@@ -52,7 +52,7 @@ test_pc_lists_hub_and_direct_hosts() {
 	out=$(gpg routers)
 	assert_contains "$out" "tbilisi"
 	assert_contains "$out" "✗ offline"
-	assert_contains "$out" "Напрямую (из ~/.ssh/config):"
+	assert_contains "$out" "(напрямую) router"
 	assert_contains "$out" "router2"
 	assert_not_contains "$out" "Host *"
 }
@@ -86,8 +86,8 @@ test_pc_sshconfig_block_is_replaced_not_duplicated() {
 	pc_mode_self
 	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
 	printf 'Host router\n    HostName 192.168.8.1\n' >"$HOME/.ssh/config"
-	printf '7\n\nq\n' | gpg >/dev/null
-	printf '7\n\nq\n' | gpg >/dev/null
+	printf '8\n\nq\n' | gpg >/dev/null
+	printf '8\n\nq\n' | gpg >/dev/null
 	assert_eq "$(grep -c '^Host gpx-tbilisi' "$HOME/.ssh/config")" 1 "block duplicated"
 	grep -q '^Host router$' "$HOME/.ssh/config" || fail "user entries lost"
 	grep -q 'Port 2223' "$HOME/.ssh/config" || fail "port missing"
@@ -106,4 +106,70 @@ test_pc_check_reports_hub_port() {
 	echo 1 >"$MOCK_OUT/nc.rc"
 	out=$(gpg net-check)
 	assert_contains "$out" "FAIL  порт SSH hub.example.org:2222 недоступен"
+}
+
+test_router_summary_line() {
+	echo mt3000 >"$HW_MODEL_FILE"
+	echo secondary >"$MOCK_OUT/mptun_tools"
+	gpg -y noupdate on >/dev/null
+	out=$(gpg summary)
+	assert_contains "$out" "model=mt3000"
+	assert_contains "$out" "role=secondary"
+	assert_contains "$out" "protect=off"
+	assert_contains "$out" "noupdate=on"
+}
+
+test_pc_table_shows_router_states() {
+	pc_mode_self
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	hub add "GPX-JOIN v1 minsk ssh-ed25519 ${KB2}X" >/dev/null
+	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
+	echo 'model=mt3000 fw=4.11.1 role=secondary protect=on noupdate=on' \
+		>"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -p 2223 -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 gpx summary)"
+	out=$(gpg routers --full)
+	assert_contains "$out" "tbilisi"
+	assert_contains "$out" "✓ включена"
+	assert_contains "$out" "✓ запрет"
+	assert_contains "$out" "клиент"
+	assert_contains "$out" "4.11.1"
+	assert_contains "$out" "minsk"
+	assert_contains "$out" "✗ offline"
+}
+
+test_pc_table_reports_missing_key() {
+	pc_mode_self
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
+	out=$(gpg routers --full)
+	assert_contains "$out" "нет входа по ключу"
+}
+
+test_pc_main_screen_lists_routers() {
+	pc_mode_self
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	out=$(printf 'q\n' | gpg)
+	assert_contains "$out" "Роутеры через туннели gpx:"
+	assert_contains "$out" "tbilisi"
+}
+
+test_pc_switch_device_with_d() {
+	pc_mode_self
+	printf 'd\n1\nq\n' | gpg >/dev/null
+	assert_eq "$(cat "$GPX_DEVICE_FILE")" router
+}
+
+test_pc_remote_command_goes_after_host() {
+	pc_mode_self
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
+	gpg net-check >/dev/null
+	echo 'ssh-ed25519 AAAApc me@pc' >"$HOME/.ssh/id_ed25519.pub"
+	printf '4\n1\n\nq\n' | gpg >/dev/null 2>&1
+	grep '^ssh ' "$MOCK_LOG" | grep -v 'list --raw' | while read -r line; do
+		case "$line" in
+		*"root@127.0.0.1 true" | *"root@127.0.0.1 umask 077;"*) ;;
+		*) fail "command not after host: $line" ;;
+		esac
+	done
+	grep -q "root@127.0.0.1 umask 077;.*AAAApc" "$MOCK_LOG" || fail "key not sent"
 }

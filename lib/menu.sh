@@ -21,16 +21,35 @@ ui_do()    { say ""; ( "$@" ); ui_pause; } # subshell: "die" must not close the 
 # ---- one-line states for the main screen (fast, no network) ----
 
 qs_protect() {
-	[ "$(goodpass_identity)" = primary ] && { printf 'нода: не нужна'; return; }
+	case "$(protect_state)" in
+	node) printf 'нода: не нужна' ;;
+	on) st_on "включена" ;;
+	off) st_off "выключена" ;;
+	*) st_warn "частично (откройте пункт)" ;;
+	esac
+}
+
+# Plain state of the kill switch: on | off | partial | node
+protect_state() {
+	[ "$(goodpass_identity)" = primary ] && { echo node; return; }
 	_ks=0
 	iptables -S KS_FWD 2>/dev/null | grep -q REJECT && _ks=1
 	_l1=1 _closed=0
 	for s in $(wan_forwardings); do
 		if [ "$(uci -q get "firewall.$s.enabled")" = 0 ]; then _closed=1; else _l1=0; fi
 	done
-	if [ "$_ks$_l1" = 11 ]; then st_on "включена"
-	elif [ "$_ks" = 0 ] && [ "$_closed" = 0 ]; then st_off "выключена"
-	else st_warn "частично (откройте пункт)"; fi
+	if [ "$_ks$_l1" = 11 ]; then echo on
+	elif [ "$_ks" = 0 ] && [ "$_closed" = 0 ]; then echo off
+	else echo partial; fi
+}
+
+# One line for the user computer's router table (gpx summary).
+router_summary() {
+	if nu_all_listed; then _nu=on; else _nu=off; fi
+	printf 'model=%s fw=%s role=%s protect=%s noupdate=%s\n' \
+		"$(tr -d '[:space:]' <"$HW_MODEL_FILE" 2>/dev/null || echo ?)" \
+		"$(tr -d '[:space:]' </etc/glversion 2>/dev/null || echo ?)" \
+		"$(goodpass_identity)" "$(protect_state)" "$_nu"
 }
 
 qs_noupdate() { if nu_all_listed; then st_on "обновления запрещены"; else st_off "обновления разрешены"; fi; }
