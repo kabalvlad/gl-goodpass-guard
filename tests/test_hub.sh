@@ -124,3 +124,22 @@ test_hub_init_keeps_socket_activation() {
 	grep -q '^systemctl enable' "$MOCK_LOG" && fail "touched socket-activated sshd"
 	return 0
 }
+
+test_hub_init_refuses_router_port_as_ssh_port() {
+	printf 'Port 22\n' >"$HUB_SSHD_MAIN"
+	out=$(printf 'hub.example.org\n2223\n' | hub init 2>&1) && fail "2223 accepted as SSH port"
+	assert_contains "$out" "порты 2223-2423 сервер выдаёт роутерам"
+	[ -f "$HUB_DIR/hub.conf" ] && grep -q 'HUB_SSH_PORT=2223' "$HUB_DIR/hub.conf" && fail "saved"
+	return 0
+}
+
+test_hub_init_warns_when_sshd_listens_elsewhere() {
+	printf 'Port 22\n' >"$HUB_SSHD_MAIN"
+	printf 'port 22\naddressfamily any\n' >"$MOCK_OUT/$(mock_key sshd -T)"
+	out=$(printf 'hub.example.org\n2200\nn\n' | hub init 2>&1) && fail "kept without confirmation"
+	assert_contains "$out" "слушает порт(ы) 22, а не 2200"
+	out=$(printf 'hub.example.org\n2200\ny\n' | hub init 2>&1) || fail "confirmed port refused: $out"
+	assert_contains "$(cat "$HUB_DIR/hub.conf")" "HUB_SSH_PORT=2200"
+	out=$(printf 'hub.example.org\n22\n' | hub init 2>&1)
+	assert_not_contains "$out" "ВНИМАНИЕ"
+}

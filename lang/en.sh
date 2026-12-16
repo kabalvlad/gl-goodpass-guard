@@ -497,3 +497,6 @@ M_gp_hub_upd='Updating the gpx-hub of this server: %s -> %s (sudo password neede
 M_gp_hub_upd_fail='gpx-hub was not updated: sudo sh ~/.local/share/gpx/hub/gpx-hub install'
 M_mn_step2='waiting for step 2 (%s)'
 M_ln_step2='step 2 not done: paste the GPX-OK answer (menu 4 -> 2). On the server it is shown again by: sudo gpx-hub show %s'
+M_hub_port_range='SSH port %s is not allowed: ports %s-%s are given to routers for their tunnels. Usually 22 is right.'
+M_hub_port_warn='WARNING: sshd on this server listens on port(s) %s, not %s.'
+M_hub_port_keep='That is right only if the provider router forwards this external port to the local sshd (PC at home behind NAT). Not on a VPS. Keep it?'

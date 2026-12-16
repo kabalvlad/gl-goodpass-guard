@@ -497,3 +497,6 @@ M_gp_hub_upd='Actualizando el gpx-hub de este servidor: %s -> %s (hace falta la 
 M_gp_hub_upd_fail='gpx-hub no se actualizó: sudo sh ~/.local/share/gpx/hub/gpx-hub install'
 M_mn_step2='esperando el paso 2 (%s)'
 M_ln_step2='paso 2 sin hacer: pegue la respuesta GPX-OK (menú 4 -> 2). En el servidor se muestra otra vez con: sudo gpx-hub show %s'
+M_hub_port_range='el puerto SSH %s no se permite: los puertos %s-%s se dan a los routers para sus túneles. Normalmente es 22.'
+M_hub_port_warn='ATENCIÓN: sshd en este servidor escucha en el/los puerto(s) %s, no en %s.'
+M_hub_port_keep='Solo es correcto si el router del proveedor redirige este puerto externo al sshd local (PC en casa tras NAT). En un VPS no. ¿Mantenerlo?'

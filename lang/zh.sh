@@ -497,3 +497,6 @@ M_gp_hub_upd='正在更新本服务器的 gpx-hub：%s -> %s（需要 sudo 密�
 M_gp_hub_upd_fail='gpx-hub 未更新：sudo sh ~/.local/share/gpx/hub/gpx-hub install'
 M_mn_step2='等待第 2 步（%s）'
 M_ln_step2='第 2 步未完成：请粘贴 GPX-OK 回复（菜单 4 -> 2）。在服务器上可再次显示：sudo gpx-hub show %s'
+M_hub_port_range='不能使用 SSH 端口 %s：端口 %s-%s 留给路由器的隧道。通常应为 22。'
+M_hub_port_warn='警告：本服务器的 sshd 监听的是端口 %s，而不是 %s。'
+M_hub_port_keep='只有当运营商路由器把这个外部端口转发到本机 sshd（家中电脑在 NAT 之后）时才正确。VPS 上不是这样。保留吗？'
