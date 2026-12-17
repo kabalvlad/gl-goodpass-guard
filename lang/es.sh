@@ -336,7 +336,7 @@ La primera vez:
 Conexiones de ~/.ssh/config (p. ej. router, router2): opción 9 y la comprobación de la opción 3.
 Un túnel sin nombre (conectado a mano antes de gpx) aparece como port-NNNN: la opción 7 le da nombre.
 
-Comandos: gpx connect NOMBRE | gpx key [NOMBRE|all] | gpx update-routers [NOMBRE|all] | gpx sync | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+Comandos: gpx connect NOMBRE | gpx key [NOMBRE|all] | gpx update-routers [NOMBRE|all] | gpx sync | gpx direct [NOMBRE|all] | gpx reboot-routers [NOMBRE|all] [-y] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx — protección para routers GL.iNet + GoodPass
 
   gpx                          menú (la primera vez: idioma, luego router / ordenador / servidor)
@@ -364,6 +364,7 @@ Router:
 
   gpx link request NOMBRE SERVIDOR[:PUERTO]   paso 1: línea de solicitud para gpx-hub
   gpx link answer "GPX-OK ..."           paso 2: respuesta de gpx-hub, activar el túnel
+  gpx link add '\''GPX-OK ...'\''              un servidor más; los túneles en marcha no se reinician
   gpx link on|off|status                 túnel al servidor
   gpx link authorize "CLAVE"             permitir a una clave entrar en el router
   gpx link ssh PUERTO [usuario]          entrar en otro router por el servidor
@@ -470,6 +471,7 @@ M_hub_txt_1='gpx-hub — servidor intermedio para SSH a routers gpx
   gpx-hub cron                 activar la consulta cada 5 min
   gpx-hub update-routers [NOMBRE|all] [-y]   actualizar gpx en los routers
   gpx-hub sync                 claves de todos los dispositivos de la lista -> a cada router
+  gpx-hub reboot-routers [NOMBRE|all] [-y]   reiniciar routers
   gpx-hub trust CLAVE | -      añadir la clave pública de un dispositivo a la lista (- = stdin)
   gpx-hub keys                 mostrar todas las claves de la lista
   gpx-hub sshconfig            bloques para ~/.ssh/config de otro PC (ssh gpx-NOMBRE)
@@ -586,3 +588,25 @@ M_sy_old_hub='el servidor tiene un gpx-hub antiguo sin sincronización — actua
 M_sy_list='Estas claves tendrán acceso root a los routers de este servidor:'
 M_sy_confirm='¿Repartirlas?'
 M_tr_usage='uso: gpx-hub trust ssh-ed25519 AAAA... [comentario]  o  gpx-hub trust - <archivo'
+# 0.7.2: reboot, direct path, versions
+M_rb_item='  r) Reiniciar routers (todos o uno)'
+M_rb_warn='Reiniciando %s router(s). Los dispositivos detrás de un router pierden internet 1–2 minutos (en un nodo GoodPass — todos sus clientes). Los túneles y la protección vuelven solos.'
+M_rb_confirm='¿Reiniciar?'
+M_rb_ok='%s: ✓ reiniciando'
+M_rb_fail='%s: ✗ no se pudo enviar la orden de reinicio'
+M_dp_item='  p) Camino directo PC ⇄ router sin el VPS (un segundo túnel a este PC)'
+M_dp_need_self='hace falta el servidor intermedio «este PC» o «ambos» (opción 5)'
+M_dp_none='todos los routers accesibles por el VPS ya tienen un camino por este PC'
+M_dp_confirm='Routers: %s. Cada uno tendrá un segundo túnel — a este PC (%s); el túnel al VPS no se reinicia. Puede pedirse la contraseña de sudo. ¿Continuar?'
+M_dp_old='%s: gpx antiguo en el router — primero u (actualizar routers)'
+M_dp_fail='%s: ✗ no se pudo añadir el segundo camino'
+M_dp_added='%s: ✓ segundo túnel añadido (puerto %s en este PC)'
+M_dp_wait='Esperando 20 s a que los routers se conecten a este PC...'
+M_dp_up='%s: ✓ el camino directo funciona'
+M_dp_down='%s: ✗ el túnel a este PC aún no está activo. Si el router está en la misma red que el PC, el router del proveedor puede no dejar llegar a su propia IP pública desde dentro (sin hairpin NAT) — en casa entre por la dirección local del router.'
+M_ln_full='el router ya tiene dos servidores (link y link2) — no cabe un tercero'
+M_ln_added='servidor %s añadido, los túneles en marcha no se reiniciaron'
+M_pv_line='  Versiones: este PC gpx %s%s'
+M_pv_hub='%s gpx-hub %s'
+M_st_head_both='GP  C1  C2  ACT  VERSIÓN'
+M_ln_add_off='los túneles están desactivados (gpx link off) — primero gpx link on'

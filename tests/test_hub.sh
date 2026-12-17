@@ -299,7 +299,7 @@ test_hub_update_routers_runs_gpx_update_and_reports_versions() {
 	assert_contains "$out" "tbilisi: ✓ 0.6.5 -> 0.7.1"
 	assert_contains "$out" "minsk: offline, пропускаю"
 	assert_contains "$out" "Обновлено: 1 из 2."
-	grep -q "REF=v0.7.1; v1=.*gpx update \"\$REF\"" "$MOCK_LOG" || fail "gpx update not run"
+	grep -q "REF=v[0-9.]*; v1=.*gpx update \"\$REF\"" "$MOCK_LOG" || fail "gpx update not run"
 	grep -q "gpx summary" "$MOCK_LOG" || fail "status not refreshed after the update"
 }
 
@@ -378,4 +378,21 @@ test_hub_trust_takes_a_key_split_into_words() {
 	ln -s /etc/passwd "$HUB_TRUST.x"; rm -f "$HUB_TRUST"; mv "$HUB_TRUST.x" "$HUB_TRUST"
 	hub trust ssh-ed25519 AAAAz z >/dev/null 2>&1 && fail "must refuse a symlinked list"
 	return 0
+}
+
+test_hub_reboot_routers_needs_yes() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub_online
+	r=$(sed -n "s/^HUB_REBOOT_REMOTE='\(.*\)'$/\1/p" "$REPO/hub/gpx-hub")
+	echo GPXR >"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 "$r")"
+	out=$(echo n | hub reboot-routers tbilisi)
+	assert_not_contains "$out" "перезагружается"
+	out=$(hub reboot-routers -y tbilisi </dev/null)
+	assert_contains "$out" "tbilisi: ✓ перезагружается"
+}
+
+test_hub_status_starts_with_its_version() {
+	hub_seed
+	assert_eq "$(hub status | head -1)" "@hubver	$(sed -n 's/^HUB_VERSION="\(.*\)"/\1/p' "$REPO/hub/gpx-hub")"
 }

@@ -156,3 +156,25 @@ test_lock_off_arms_timer_before_opening() {
 	o_line=$(grep -n "uci set firewall.@forwarding\[0\].enabled=1" "$MOCK_LOG" | tail -1 | cut -d: -f1)
 	[ -n "$t_line" ] && [ -n "$o_line" ] && [ "$t_line" -lt "$o_line" ] || fail "deadline written after the lock opened ($t_line / $o_line)"
 }
+
+test_link_add_keeps_running_tunnel_and_uses_free_slot() {
+	printf '#!/bin/sh\necho "linkinit $*" >>"$MOCK_LOG"\n' >"$SB/fake-link.init"
+	export LINK_INIT_SRC="$SB/fake-link.init"
+	T=$(printf '\t')
+	printf 'gpguard.link\tmodule\ngpguard.link.host\tvps.example.org\ngpguard.link.port\t22\ngpguard.link.user\trtunnel\ngpguard.link.rport\t2224\ngpguard.link.name\ttbilisi\ngpguard.link.enabled\t1\n' >>"$FAKE_UCI_DB"
+	gpg -y link add 'GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223' >/dev/null
+	assert_eq "$(uci_get gpguard.link.host)" vps.example.org "first server must stay"
+	assert_eq "$(uci_get gpguard.link2.host)" hub.example.org
+	assert_eq "$(uci_get gpguard.link2.rport)" 2223
+	grep -qx "linkinit start" "$MOCK_LOG" || fail "new tunnel not started: $(grep linkinit "$MOCK_LOG")"
+	grep -qx "linkinit restart" "$MOCK_LOG" && fail "running tunnels restarted"
+	# both slots used: refuse a third server
+	gpg -y link add 'GPX-OK v1 tbilisi third.example.org 22 rtunnel 2230' >/dev/null 2>&1 && fail "third server accepted"
+	return 0
+}
+
+test_link_add_refuses_when_tunnels_switched_off() {
+	printf 'gpguard.link\tmodule\ngpguard.link.host\tvps.example.org\ngpguard.link.port\t22\ngpguard.link.user\trtunnel\ngpguard.link.rport\t2224\ngpguard.link.enabled\t0\n' >>"$FAKE_UCI_DB"
+	gpg -y link add 'GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223' >/dev/null 2>&1 && fail "switched-off tunnels woken up"
+	assert_eq "$(uci_get gpguard.link2.host)" "" "nothing written"
+}

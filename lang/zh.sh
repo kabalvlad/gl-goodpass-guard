@@ -336,7 +336,7 @@ M_pc_txt_1='用户电脑
 ~/.ssh/config 中的连接（例如 router、router2）：菜单项 9，以及菜单项 3 中的检查。
 未命名的隧道（在使用 gpx 之前手动连接）显示为 port-NNNN：菜单项 7 为其命名。
 
-命令：gpx connect 名称 | gpx key [名称|all] | gpx update-routers [名称|all] | gpx sync | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+命令：gpx connect 名称 | gpx key [名称|all] | gpx update-routers [名称|all] | gpx sync | gpx direct [名称|all] | gpx reboot-routers [名称|all] [-y] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx —— GL.iNet + GoodPass 路由器防护工具
 
   gpx                          菜单（首次运行：先选语言，再选 路由器 / 电脑 / 服务器）
@@ -364,6 +364,7 @@ M_gp_txt_1='gpx —— GL.iNet + GoodPass 路由器防护工具
 
   gpx link request 名称 服务器[:端口]    第 1 步：给 gpx-hub 的请求行
   gpx link answer "GPX-OK ..."           第 2 步：gpx-hub 的回复，开启隧道
+  gpx link add '\''GPX-OK ...'\''              再添加一个服务器；运行中的隧道不重启
   gpx link on|off|status                 通往服务器的隧道
   gpx link authorize "密钥"              允许某个密钥登录路由器
   gpx link ssh 端口 [用户]               经服务器登录另一台路由器
@@ -470,6 +471,7 @@ M_hub_txt_1='gpx-hub —— 用于 SSH 访问 gpx 路由器的中转服务器
   gpx-hub cron                 开启每 5 分钟查询
   gpx-hub update-routers [名称|all] [-y]   更新路由器上的 gpx
   gpx-hub sync                 把列表中所有设备的密钥写入每台路由器
+  gpx-hub reboot-routers [名称|all] [-y]   重启路由器
   gpx-hub trust 密钥 | -       把设备公钥加入列表（- = 从 stdin）
   gpx-hub keys                 显示列表中的所有密钥
   gpx-hub sshconfig            用于另一台电脑 ~/.ssh/config 的配置块（ssh gpx-名称）
@@ -586,3 +588,25 @@ M_sy_old_hub='服务器上的 gpx-hub 版本较旧，不支持同步 — 请更�
 M_sy_list='以下密钥将获得该服务器所连路由器的 root 登录权限：'
 M_sy_confirm='写入这些密钥？'
 M_tr_usage='用法：gpx-hub trust ssh-ed25519 AAAA... [注释]  或  gpx-hub trust - <文件'
+# 0.7.2: reboot, direct path, versions
+M_rb_item='  r) 重启路由器（全部或一台）'
+M_rb_warn='将重启 %s 台路由器。路由器后的设备将断网 1–2 分钟（若为 GoodPass 节点 — 其所有客户端）。隧道和防护会自动恢复。'
+M_rb_confirm='重启？'
+M_rb_ok='%s：✓ 正在重启'
+M_rb_fail='%s：✗ 重启命令发送失败'
+M_dp_item='  p) 电脑 ⇄ 路由器直连，不经 VPS（到本机的第二条隧道）'
+M_dp_need_self='需要中转服务器为“本机”或“两者”（第 5 项）'
+M_dp_none='所有经 VPS 可达的路由器都已有经本机的路径'
+M_dp_confirm='路由器：%s 台。每台将新增一条到本机（%s）的隧道；到 VPS 的隧道不会重启。可能需要输入 sudo 密码。继续？'
+M_dp_old='%s：路由器上的 gpx 版本较旧 — 请先按 u（更新路由器）'
+M_dp_fail='%s：✗ 无法添加第二条路径'
+M_dp_added='%s：✓ 已添加第二条隧道（本机端口 %s）'
+M_dp_wait='等待 20 秒，让路由器连接到本机...'
+M_dp_up='%s：✓ 直连路径可用'
+M_dp_down='%s：✗ 到本机的隧道尚未建立。若路由器与电脑在同一网络，运营商路由器可能不允许从内部访问自己的公网 IP（无 hairpin NAT）— 在家请用路由器的本地地址登录。'
+M_ln_full='路由器已有两个服务器（link 和 link2）— 无法再添加'
+M_ln_added='已添加服务器 %s，原有隧道未重启'
+M_pv_line='  版本：本机 gpx %s%s'
+M_pv_hub='%s gpx-hub %s'
+M_st_head_both='GP  锁1 锁2 更新 版本'
+M_ln_add_off='隧道已关闭（gpx link off）— 请先 gpx link on'

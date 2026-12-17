@@ -126,6 +126,10 @@ GP — túnel GoodPass, C1/C2 — candados, ACT — actualizaciones bloqueadas, 
 
 **Actualizar gpx en todos los routers — con un botón.** Servidor: `gpx-hub` → **u**, ordenador: `gpx` → **u** (Enter — todos, o un nombre). En cada router se ejecuta `gpx update` con la clave, se muestra la versión «antes → después» y luego se actualiza el estado. Los routers reciben la misma versión que tiene el servidor u ordenador donde se pulsó el botón: actualícelo primero. La columna VERSIÓN muestra qué routers van atrasados.
 
+**Camino directo PC ⇄ router sin el VPS.** Si el PC tiene IP pública (modo «ambos»), `gpx` → **p** da a los routers un segundo túnel — a este PC. Todo va con las claves a través del VPS, sin copiar GPX-JOIN: el PC registra el router en su propio gpx-hub y le entrega la respuesta con `gpx link add`. El túnel al VPS no se reinicia. La pantalla principal del PC muestra cada router en una línea con una columna y ping por camino, p. ej. `PC ✓ 3 ms   VPS ✓ 49 ms`. `ssh NOMBRE` usa el camino que funciona, primero el directo. Un router en la misma red que el PC puede no alcanzar su propia IP pública (el router del proveedor no tiene hairpin NAT) — en casa use entonces su dirección local.
+
+**Reiniciar routers.** Servidor: `gpx-hub` → **r**, ordenador: `gpx` → **r** (Enter — todos, o un nombre). Siempre pregunta antes. Los túneles y la protección vuelven solos.
+
 **Actualizar.** `gpx update` en cada dispositivo (router, servidor, ordenador). Los túneles, las claves y las reglas del firewall no se tocan. Un router con un gpx antiguo sigue en la lista: sus candados siguen el estado general de la protección y GP muestra un guion.
 
 ---
@@ -134,13 +138,13 @@ GP — túnel GoodPass, C1/C2 — candados, ACT — actualizaciones bloqueadas, 
 
 ```text
 gpx | gpx device [router|pc|server] | help | version | update [versión]
-Ordenador: gpx routers [--full] | connect NOMBRE | net-check | key [NOMBRE|all] | update-routers [NOMBRE|all] | sync
+Ordenador: gpx routers [--full] | connect NOMBRE | net-check | key [NOMBRE|all] | update-routers [NOMBRE|all] | sync | direct | reboot-routers [NOMBRE|all]
 Router:    gpx status | check | summary | protect on|off|status | test up|run|down|clients
            gpx protect lock1|lock2 on|off [min]   (off 10 = desactivar 10 minutos)
            gpx noupdate on|off|status | role status|node|client|restore
            gpx link request NOMBRE SERVIDOR[:PUERTO] | answer 'GPX-OK ...' | on | off | status
 Servidor:  gpx-hub list | add 'GPX-JOIN ...' | ssh NOMBRE | remove NOMBRE | import NOMBRE PUERTO | init
-           gpx-hub key NOMBRE|all | poll | cron | update-routers [NOMBRE|all] | sync | trust - | keys
+           gpx-hub key NOMBRE|all | poll | cron | update-routers [NOMBRE|all] | sync | trust - | keys | reboot-routers [NOMBRE|all]
 ```
 
 Opciones antes del comando: `-n` muestra qué se haría sin cambiar nada; `-y` omite las preguntas.
@@ -148,7 +152,7 @@ Todo lo que cambia la protección, el rol o el acceso primero indica qué va a c
 
 ## Seguridad
 
-- El instalador descarga el código de GitHub por HTTPS y lo ejecuta. No hay firma. Fija una etiqueta para tener la misma versión en todas partes: `sh -c "$(curl -fsSL .../install.sh)" - v0.7.0`.
+- El instalador descarga el código de GitHub por HTTPS y lo ejecuta. No hay firma. Fija una etiqueta para tener la misma versión en todas partes: `sh -c "$(curl -fsSL .../install.sh)" - v0.7.2`.
 - En el servidor cada router tiene su propia clave y su propio puerto (`restrict,port-forwarding,permitlisten="PUERTO"`), así que no puede ocupar el puerto de otro. `rtunnel` no tiene shell ni contraseña.
 - El router acepta la clave del servidor en la primera conexión, igual que `ssh`. Conéctate la primera vez cuando estés seguro de que la dirección es tu servidor.
 - La clave del router `/etc/gpguard/id_dropbear` acaba en las copias de seguridad de su configuración. Si una copia se filtra: `gpx-hub remove NOMBRE` y vuelve a conectar el router.

@@ -97,6 +97,7 @@ dispatch_sub() { # $1 = module, $2 = action, rest = args
 	role:restore) role_restore ;;
 	link:request) link_join_request "$1" "$2" ;;
 	link:answer) link_join_answer "$*" ;;
+	link:add) link_add_answer "$*" ;;
 	link:setup) link_setup "$@" ;;
 	link:on) link_on ;;
 	link:off) link_off ;;
@@ -129,8 +130,10 @@ main() {
 	net-check) pc_check ;;
 	summary) router_summary "$@" ;;
 	key) pc_send_key "${1:-all}" ;;
-	update-routers) pc_update_routers "${1:-all}" "$2" ;;
+	update-routers) pc_update_routers "$@" ;;
 	sync) pc_sync ;;
+	reboot-routers) pc_reboot_routers "$@" ;;
+	direct) pc_add_direct "${1:-all}" ;;
 	status) cmd_status ;;
 	check) protect_status; [ "$GPG_FAILS" = 0 ] ;;
 	boot) cmd_boot ;;

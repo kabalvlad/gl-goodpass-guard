@@ -4,7 +4,7 @@
 # Install (one line, as a sudo user):
 #   sudo sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub)" gpx-hub install
 
-HUB_VERSION="0.7.1"
+HUB_VERSION="0.7.2"
 HUB_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub"
 HUB_LANG_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/lang"
 HUB_LANG_INST=${HUB_LANG_INST:-/usr/local/share/gpx-hub/lang}
@@ -278,7 +278,8 @@ hub_unnamed_ports() {
 
 # pad TEXT WIDTH: left-align by terminal columns (Cyrillic/✓ = 1 column, CJK = 2)
 pad() {
-	printf '%s' "$1" | LC_ALL=C awk -v w="$2" '{ t = $0; gsub(/[\200-\277]/, "", t); u = $0
+	# "\n": an empty text is one empty line for awk, not no input (then it pads too)
+	printf '%s\n' "$1" | LC_ALL=C awk -v w="$2" '{ t = $0; gsub(/[\200-\277]/, "", t); u = $0
 		n = w - length(t) - gsub(/[\343-\351\357]/, "", u); if (n < 1) n = 1
 		s = $0; for (i = 0; i < n; i++) s = s " "; printf "%s", s }'
 }
@@ -387,6 +388,8 @@ hub_poll() {
 # name<TAB>age minutes<TAB>ssh ms<TAB>summary — for gpx on the user PC
 hub_status_raw() {
 	_now=$(date +%s)
+	# first line: this hub's version (NF < 4: older readers skip it)
+	printf '@hubver\t%s\n' "$HUB_VERSION"
 	awk -F"$T" -v OFS="$T" -v now="$_now" 'NF >= 4 {print $1, int((now - $2) / 60), $3, $4}' "$HUB_STATE" 2>/dev/null
 	return 0
 }
@@ -442,6 +445,38 @@ hub_update_routers() { # NAME | all (empty = all)
 	say "$(t up_done "$_ok" "$_cnt")"
 	say "$(t st_polling)"
 	hub_poll
+}
+
+# ---- reboot routers ----
+HUB_REBOOT_REMOTE='(sleep 2; reboot) </dev/null >/dev/null 2>&1 & echo GPXR'
+
+hub_reboot_routers() { # NAME | all
+	load_conf
+	if [ -z "$1" ] || [ "$1" = all ]; then
+		_names=$(cut -f1 "$HUB_NODES" 2>/dev/null | grep .)
+	else
+		valid_name "$1" && [ -n "$(node_port "$1")" ] || die "$(t hub_33 "$1")"
+		_names=$1
+	fi
+	[ -n "$_names" ] || { say "$(t hub_30)"; return 0; }
+	_cnt=$(printf '%s\n' "$_names" | grep -c .)
+	say "$(t rb_warn "$_cnt")"
+	if [ "$HUB_YES" != 1 ]; then
+		printf '%s [y/N] ' "$(t rb_confirm)"
+		read -r _yn || _yn=""
+		yes_answer "$_yn" || { say "$(t cm_1)"; return 1; }
+	fi
+	for _n in $_names; do
+		_p=$(node_port "$_n")
+		if ! port_online "$_p"; then say "$(t key_offline "$_n")"; continue; fi
+		if ! node_key_ok "$_n" "$_p"; then say "$(t up_nokey "$_n")"; continue; fi
+		if node_ssh_cmd "$_n" "$_p" "$HUB_REBOOT_REMOTE" </dev/null 2>/dev/null | grep -q GPXR; then
+			say "$(t rb_ok "$_n")"
+		else
+			say "$(t rb_fail "$_n")"
+		fi
+	done
+	return 0
 }
 
 hub_poll_install() {
@@ -736,6 +771,7 @@ hub_menu() {
 		say "$(t st_item)"
 		say "$(t up_item)"
 		say "$(t sy_item)"
+		say "$(t rb_item)"
 		say "$(t mn_24)"
 		printf "$M_hub_46"
 		read -r _c || _c=q
@@ -751,6 +787,7 @@ hub_menu() {
 		9) say "$(t st_polling)"; (hub_poll) ;;
 		u | U) ask "$(t key_which)" "all"; (hub_update_routers "$_a") ;;
 		s | S) (hub_sync) ;;
+		r | R) ask "$(t key_which)" "all"; (hub_reboot_routers "$_a") ;;
 		h | H | '?') usage ;;
 		q | Q | 0) break ;;
 		esac
@@ -789,6 +826,11 @@ main() {
 	key) hub_key "$1" ;;
 	poll) hub_poll ;;
 	sync) hub_sync ;;
+	reboot-routers)
+		_who=""
+		for _x in "$@"; do if [ "$_x" = -y ]; then HUB_YES=1; else _who=$_x; fi; done
+		hub_reboot_routers "$_who"
+		;;
 	trust) hub_trust "$@" ;;
 	keys) hub_all_keys ;;
 	update-routers)

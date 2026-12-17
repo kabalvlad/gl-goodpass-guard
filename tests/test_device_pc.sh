@@ -197,9 +197,62 @@ test_pc_both_lists_every_path() {
 	printf 'tbilisi\t2301\tonline\n' | vps_says gpx-hub list --raw
 	out=$(printf 'q\n' | gpg)
 	assert_contains "$out" "этот ПК (белый IP hub.example.org:2222) + VPS me@vps.example.org:22"
-	assert_contains "$out" "через ПК ✗ (порт 2223)"
-	assert_contains "$out" "через VPS ✓ (порт 2301)"
+	assert_contains "$out" "РОУТЕР         ПК           VPS          GP  З1  З2  ОБН  ВЕРСИЯ"
+	assert_contains "$out" "tbilisi        ✗            ✓"
 }
+
+test_pc_both_one_line_per_router_with_ping_per_path() {
+	pc_mode_both
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
+	printf 'tbilisi\t2301\tonline\n' | vps_says gpx-hub list --raw
+	printf '@hubver\t0.7.2\ntbilisi\t1\t500\tmodel=x role=secondary protect=on noupdate=on gp=up lock1=on lock2=on ping=49 ver=0.7.2\n' \
+		>"$MOCK_OUT/$(mock_key ssh -o BatchMode=yes -o ConnectTimeout=8 -p 22 me@vps.example.org gpx-hub status)"
+	mkdir -p "$(dirname "$HUB_STATE")"
+	printf 'tbilisi\t%s\t30\tmodel=x role=secondary protect=on noupdate=on gp=up lock1=on lock2=off ping=3 ver=0.7.2\n' "$(date +%s)" >"$HUB_STATE"
+	out=$(printf 'q\n' | gpg)
+	assert_contains "$out" "Версии: этот ПК gpx 0.7.2 · ПК gpx-hub 0.7.2 · VPS gpx-hub 0.7.2"
+	assert_contains "$out" "tbilisi        ✓ 3 мс       ✓ 49 мс      ✓   ✓   ✗   ✓    0.7.2"
+	[ "$(printf '%s\n' "$out" | grep -c tbilisi)" = 1 ] || fail "router must take one line"
+}
+
+test_pc_direct_hosts_skip_the_gpx_block() {
+	pc_mode_self
+	printf 'Host mine\n    HostName 10.0.0.1\n# >>> gpx >>> (managed by gpx, do not edit inside)\nHost gpx-tbilisi tbilisi\n    Port 2223\n# <<< gpx <<<\n' >"$HOME/.ssh/config"
+	out=$(gpg routers)
+	assert_contains "$out" "mine"
+	assert_not_contains "$out" "tbilisi"
+}
+
+test_pc_reboot_routers_asks_and_sends() {
+	pc_mode_self
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
+	r=$(sed -n "s/^PC_REBOOT_REMOTE='\(.*\)'$/\1/p" "$REPO/lib/pc.sh")
+	echo GPXR >"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 "$r")"
+	out=$(printf 'n\n' | gpg reboot-routers)
+	assert_not_contains "$out" "перезагружается"
+	out=$(gpg reboot-routers all -y </dev/null)
+	assert_contains "$out" "tbilisi: ✓ перезагружается"
+}
+
+test_pc_add_direct_registers_on_this_pc_and_answers_the_router() {
+	skip_on_busybox sleep
+	pc_mode_both
+	printf 'tbilisi\t2301\tonline\n' | vps_says gpx-hub list --raw
+	j="-J me@vps.example.org:22 -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2301 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1"
+	# shellcheck disable=SC2086
+	echo yes >"$MOCK_OUT/$(mock_key ssh $j 'grep -q link_add_answer /etc/gpguard/lib/link.sh && echo yes')"
+	# shellcheck disable=SC2086
+	echo "ssh-ed25519 $KB2 root@router" >"$MOCK_OUT/$(mock_key ssh $j "dropbearkey -y -f /etc/gpguard/id_dropbear 2>/dev/null | grep -E '^(ssh-|ecdsa-)'")"
+	echo "GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223" \
+		>"$MOCK_OUT/$(mock_key sudo gpx-hub-real --lang ru add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2")"
+	# shellcheck disable=SC2086
+	echo "OK    сервер hub.example.org добавлен" >"$MOCK_OUT/$(mock_key ssh $j "gpx -y link add 'GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223'")"
+	out=$(gpg -y direct </dev/null 2>&1)
+	assert_contains "$out" "tbilisi: ✓ второй туннель добавлен (порт 2223 на этом ПК)"
+}
+
 
 test_pc_both_uses_the_online_path() {
 	pc_mode_both
@@ -238,7 +291,7 @@ test_pc_sshconfig_both_has_backup_alias() {
 	printf 'tbilisi\t2301\toffline\n' | vps_says gpx-hub list --raw
 	printf '8\n\nq\n' | gpg >/dev/null
 	c=$(cat "$HOME/.ssh/config")
-	assert_contains "$c" "Host gpx-tbilisi tbilisi
+	assert_contains "$c" "Host gpx-tbilisi gpx-tbilisi-self tbilisi
     HostName 127.0.0.1
     Port 2223"
 	assert_contains "$c" "Host gpx-tbilisi-vps
@@ -324,4 +377,22 @@ test_pc_sync_asks_before_spreading_keys() {
 	out=$(printf 'n\n' | gpg sync 2>&1)
 	assert_contains "$out" "получат вход root"
 	[ ! -s "$HUB_TRUST" ] || fail "key added although the user said no"
+}
+
+test_pc_sshconfig_main_name_takes_the_online_path() {
+	pc_mode_both
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null # on this PC, offline
+	printf 'tbilisi\t2301\tonline\n' | vps_says gpx-hub list --raw
+	printf '8\n\nq\n' | gpg >/dev/null
+	grep -q "^Host gpx-tbilisi gpx-tbilisi-vps tbilisi$" "$HOME/.ssh/config" || fail "main name: $(grep ^Host "$HOME/.ssh/config")"
+	awk '/^Host gpx-tbilisi gpx-tbilisi-vps tbilisi$/ {f = 1} f && /Port/ {print $2; exit}' "$HOME/.ssh/config" | grep -qx 2301 || fail "main name must use the online VPS path"
+	grep -q "^Host gpx-tbilisi-self$" "$HOME/.ssh/config" || fail "no -self alias"
+}
+
+test_pc_status_note_without_hub_data() {
+	pc_mode_self
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	out=$(printf 'q\n' | gpg)
+	assert_not_contains "$out" "0 мин назад"
+	assert_not_contains "$out" "ОБН  ПИНГ"
 }

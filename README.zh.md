@@ -126,6 +126,10 @@ GP — GoodPass 隧道，锁1/锁2 — 两把锁，更新 — 禁止更新，延
 
 **一键更新所有路由器上的 gpx。** 服务器：`gpx-hub` → **u**，电脑：`gpx` → **u**（回车 — 全部，或输入名称）。在每台路由器上通过密钥执行 `gpx update`，显示“旧 → 新”版本，然后刷新状态。路由器会更新到与按下按钮的服务器或电脑相同的版本：请先更新该设备。列表中的“版本”列显示哪些路由器版本较旧。
 
+**电脑 ⇄ 路由器直连，不经 VPS。** 若电脑有公网 IP（“两者”模式），`gpx` → **p** 为路由器新增第二条隧道 — 到本机。全部通过 VPS 用密钥完成，无需复制 GPX-JOIN：电脑在自己的 gpx-hub 上注册路由器，并用 `gpx link add` 把回复交给路由器。到 VPS 的隧道不会重启。电脑主界面每台路由器占一行，每条路径一列并显示各自延迟，例如 `电脑 ✓ 3 毫秒   VPS ✓ 49 毫秒`。`ssh 名称` 走可用路径，优先直连。与电脑在同一网络的路由器可能无法访问自己的公网 IP（运营商路由器无 hairpin NAT）— 在家请用其本地地址。
+
+**重启路由器。** 服务器：`gpx-hub` → **r**，电脑：`gpx` → **r**（回车 — 全部，或输入名称）。重启前总会确认。隧道和防护会自动恢复。
+
 **更新。** 在每台设备上执行 `gpx update`（路由器、服务器、电脑）。隧道、密钥和防火墙规则不受影响。旧版 gpx 的路由器仍会列出：锁按整体防护状态显示，GP 显示为短横线。
 
 ---
@@ -134,13 +138,13 @@ GP — GoodPass 隧道，锁1/锁2 — 两把锁，更新 — 禁止更新，延
 
 ```text
 gpx | gpx device [router|pc|server] | help | version | update [版本]
-电脑：    gpx routers [--full] | connect 名称 | net-check | key [名称|all] | update-routers [名称|all] | sync
+电脑：    gpx routers [--full] | connect 名称 | net-check | key [名称|all] | update-routers [名称|all] | sync | direct | reboot-routers [名称|all]
 路由器：  gpx status | check | summary | protect on|off|status | test up|run|down|clients
           gpx protect lock1|lock2 on|off [分钟]   （off 10 = 关闭 10 分钟）
           gpx noupdate on|off|status | role status|node|client|restore
           gpx link request 名称 服务器[:端口] | answer 'GPX-OK ...' | on | off | status
 服务器：  gpx-hub list | add 'GPX-JOIN ...' | ssh 名称 | remove 名称 | import 名称 端口 | init
-          gpx-hub key 名称|all | poll | cron | update-routers [名称|all] | sync | trust - | keys
+          gpx-hub key 名称|all | poll | cron | update-routers [名称|all] | sync | trust - | keys | reboot-routers [名称|all]
 ```
 
 命令前的参数：`-n` 只显示将要执行的操作而不做任何更改；`-y` 跳过确认。
@@ -148,7 +152,7 @@ gpx | gpx device [router|pc|server] | help | version | update [版本]
 
 ## 安全
 
-- 安装程序通过 HTTPS 从 GitHub 下载代码并运行，没有签名。若要在所有设备上使用同一版本，请指定标签：`sh -c "$(curl -fsSL .../install.sh)" - v0.7.0`。
+- 安装程序通过 HTTPS 从 GitHub 下载代码并运行，没有签名。若要在所有设备上使用同一版本，请指定标签：`sh -c "$(curl -fsSL .../install.sh)" - v0.7.2`。
 - 服务器上每台路由器都有独立的密钥和端口（`restrict,port-forwarding,permitlisten="端口"`），无法占用其他路由器的端口。`rtunnel` 没有 shell 和密码。
 - 路由器在首次连接时接受服务器的主机密钥，与 `ssh` 首次登录相同。请在确认地址确实是你的服务器时进行首次连接。
 - 路由器密钥 `/etc/gpguard/id_dropbear` 会包含在路由器的配置备份中。如果备份泄露：执行 `gpx-hub remove 名称`，然后重新连接路由器。

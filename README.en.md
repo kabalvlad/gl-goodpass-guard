@@ -126,6 +126,10 @@ GP — GoodPass tunnel, L1/L2 — locks, UPD — updates blocked, PING — from 
 
 **Update gpx on all routers — one button.** Server: `gpx-hub` → **u**, computer: `gpx` → **u** (Enter — all, or a name). `gpx update` runs on each router over the key, the version "before → after" is shown, then the status is refreshed. Routers get the same version as the server or computer the button was pressed on: update that one first. The VERSION column shows which routers are behind.
 
+**Direct path PC ⇄ router without the VPS.** If the PC has a public IP ("both" mode), `gpx` → **p** gives the routers a second tunnel — to this PC. It all goes over the keys through the VPS, without copying GPX-JOIN: the PC registers the router on its own gpx-hub and hands it the answer with `gpx link add`. The VPS tunnel is not restarted. The PC main screen shows each router on one line with a column and ping per path, e.g. `PC ✓ 3 ms   VPS ✓ 49 ms`. `ssh NAME` takes the working path, the direct one first. A router in the same network as the PC may not reach its own public IP (the provider router has no hairpin NAT) — at home use its local address then.
+
+**Reboot routers.** Server: `gpx-hub` → **r**, computer: `gpx` → **r** (Enter — all, or a name). It always asks first. Tunnels and protection come back by themselves.
+
 **Updating.** `gpx update` on every device (router, server, computer). Tunnels, keys and firewall rules are not touched. A router with an older gpx is still listed: its locks follow the overall protection state and GP shows a dash.
 
 ---
@@ -134,13 +138,13 @@ GP — GoodPass tunnel, L1/L2 — locks, UPD — updates blocked, PING — from 
 
 ```text
 gpx | gpx device [router|pc|server] | help | version | update [version]
-Computer:  gpx routers [--full] | connect NAME | net-check | key [NAME|all] | update-routers [NAME|all] | sync
+Computer:  gpx routers [--full] | connect NAME | net-check | key [NAME|all] | update-routers [NAME|all] | sync | direct | reboot-routers [NAME|all]
 Router:    gpx status | check | summary | protect on|off|status | test up|run|down|clients
            gpx protect lock1|lock2 on|off [min]   (off 10 = off for 10 minutes)
            gpx noupdate on|off|status | role status|node|client|restore
            gpx link request NAME SERVER[:PORT] | answer 'GPX-OK ...' | on | off | status
 Server:    gpx-hub list | add 'GPX-JOIN ...' | ssh NAME | remove NAME | import NAME PORT | init
-           gpx-hub key NAME|all | poll | cron | update-routers [NAME|all] | sync | trust - | keys
+           gpx-hub key NAME|all | poll | cron | update-routers [NAME|all] | sync | trust - | keys | reboot-routers [NAME|all]
 ```
 
 Flags before the command: `-n` shows what would be done without changing anything; `-y` skips questions.
@@ -148,7 +152,7 @@ Anything that changes protection, role or access first says what will change and
 
 ## Security
 
-- The installer downloads code from GitHub over HTTPS and runs it. There is no signature. Pin a tag to get the same version everywhere: `sh -c "$(curl -fsSL .../install.sh)" - v0.7.0`.
+- The installer downloads code from GitHub over HTTPS and runs it. There is no signature. Pin a tag to get the same version everywhere: `sh -c "$(curl -fsSL .../install.sh)" - v0.7.2`.
 - On the server every router has its own key and port (`restrict,port-forwarding,permitlisten="PORT"`), so it cannot take another router's port. `rtunnel` has no shell and no password.
 - The router accepts the server's host key on first connection, like `ssh` does. Connect the first time when you are sure the address is your server.
 - The router key `/etc/gpguard/id_dropbear` ends up in router settings backups. If a backup leaks: `gpx-hub remove NAME` and connect the router again.

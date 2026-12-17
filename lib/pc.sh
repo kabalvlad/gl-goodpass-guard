@@ -137,8 +137,7 @@ EOF
 
 # Hosts already set up by hand in ~/.ssh/config (direct links, not gpx tunnels).
 pc_direct_hosts() {
-	awk 'tolower($1)=="host"{for(i=2;i<=NF;i++) print $i}' "$PC_SSH_CONFIG" 2>/dev/null |
-		grep -v -e '[*?]' -e '^gpx-'
+	ssh_hosts_taken "$PC_SSH_CONFIG" '# >>> gpx >>>' | grep -v -e '[*?]' -e '^gpx-'
 }
 
 pc_link_label() { # STATUS HUB
@@ -156,14 +155,15 @@ pc_status_all() {
 		else
 			"$HUB_LOCAL" status
 		fi 2>/dev/null | tr -d '\r' |
-			awk -F'\t' -v OFS='\t' -v h="$_h" 'NF >= 4 && $2 ~ /^[0-9]+$/ {print $1, $2, $3, $4, h}'
+			awk -F'\t' -v OFS='\t' -v h="$_h" '$1 == "@hubver" {print $1, 0, 0, "ver=" $2, h; next}
+				NF >= 4 && $2 ~ /^[0-9]+$/ {print $1, $2, $3, $4, h}'
 	done
 }
 
 mark() { case "$1" in on | up) printf '✓' ;; off | down) printf '✗' ;; partial) printf '!' ;; *) printf '%s' "${1:--}" ;; esac; }
 
 # GP L1 L2 UPD PING cells (same as gpx-hub list)
-status_cells() { # SUMMARY NAME
+status_cells() { # SUMMARY NAME [noping]
 	case "$1" in
 	nokey) t st_nokey_pc "$2"; return ;;
 	noanswer) t st_noanswer; return ;;
@@ -179,6 +179,11 @@ status_cells() { # SUMMARY NAME
 	_pg=$(sum_get ping "$1")
 	case "$_pg" in "" | -) _pg=- ;; *) _pg=$(t st_ms "$_pg") ;; esac
 	_v=$(sum_get ver "$1") # gpx before 0.7.1 does not send its version
+	if [ "$3" = noping ]; then
+		printf '%s%s%s%s' "$(pad "$(mark "$(sum_get gp "$1")")" 4)" "$_lk" \
+			"$(pad "$(mark "$(sum_get noupdate "$1")")" 5)" "${_v:-<0.7.1}"
+		return
+	fi
 	printf '%s%s%s%s%s' "$(pad "$(mark "$(sum_get gp "$1")")" 4)" "$_lk" \
 		"$(pad "$(mark "$(sum_get noupdate "$1")")" 5)" "$(pad "$_pg" 9)" "${_v:-<0.7.1}"
 }
@@ -201,8 +206,9 @@ pc_list() {
 		return 0
 	fi
 	_sts=$(pc_status_all)
-	[ -n "$_sts" ] && say "  $(pad "" 20)$(pad "" 7)$(pad "" 11)$(t st_head)"
+	pc_versions "$_sts"
 	if ! pc_both; then
+		pc_has_status "$_sts" && say "  $(pad "" 20)$(pad "" 7)$(pad "" 11)$(t st_head)"
 		printf '%s\n' "$_all" | while IFS="$PC_TAB" read -r _n _p _s _h; do
 			if [ "$_s" = online ]; then _st="✓ online"; else _st="✗ offline"; fi
 			_c=""
@@ -212,19 +218,47 @@ pc_list() {
 		pc_status_note "$_sts"
 		return 0
 	fi
+	# two paths: one line per router, a column per path with its ping
+	say "  $(pad "$(t col_router)" 15)$(pad "$(t pc_1)" 13)$(pad VPS 13)$(t st_head_both)"
 	printf '%s\n' "$_all" | cut -f1 | awk '!seen[$0]++' | while read -r _n; do
-		_paths=$(printf '%s\n' "$_all" | awk -F'\t' -v n="$_n" -v f="$M_pc_path" -v pc="$(t pc_1)" '$1 == n {
-			printf "%s", sep; printf f, ($4 == "self" ? pc : "VPS"), ($3 == "online" ? "✓" : "✗"), $2; sep = "   " }')
-		say "  $(pad "$_n" 20) $_paths"
-		_c=$(pc_cells_for "$_n" "$_sts")
-		[ -n "$_c" ] && say "  $(pad "" 20) $_c"
+		_line="  $(pad "$_n" 15)"
+		_best=""
+		for _h in self vps; do
+			_st=$(printf '%s\n' "$_all" | awk -F'\t' -v n="$_n" -v h="$_h" '$1 == n && $4 == h {print $3; exit}')
+			_sl=$(printf '%s\n' "$_sts" | awk -F'\t' -v n="$_n" -v h="$_h" '$1 == n && $5 == h {print $4; exit}')
+			case "$_st" in
+			"") _cell="—" ;;
+			online)
+				_pg=$(sum_get ping "$_sl")
+				_cell="✓"
+				case "$_pg" in "" | -) ;; *) _cell="✓ $(t st_ms "$_pg")" ;; esac
+				[ -n "$_best" ] || _best=$_sl
+				;;
+			*) _cell="✗" ;;
+			esac
+			_line="$_line$(pad "$_cell" 13)"
+		done
+		[ -n "$_best" ] && _line="$_line$(status_cells "$_best" "$_n" noping)"
+		say "$_line"
 	done
 	pc_status_note "$_sts"
 }
 
+# "Versions: this PC gpx X · PC server gpx-hub Y · VPS gpx-hub Z"
+pc_versions() { # STATUS-LINES
+	_v=""
+	for _h in $(pc_hubs); do
+		_hv=$(printf '%s\n' "$1" | awk -F'\t' -v h="$_h" '$1 == "@hubver" && $5 == h {sub(/^ver=/, "", $4); print $4; exit}')
+		_v="$_v · $(t pv_hub "$(pc_hub_short "$_h")" "${_hv:-?}")"
+	done
+	say "$(t pv_line "$GPG_VERSION" "$_v")"
+}
+
+pc_has_status() { printf '%s\n' "$1" | grep -q '^[^@]'; } # any router line (not only @hubver)
+
 pc_status_note() { # STATUS-LINES: how old the hub data is
-	[ -n "$1" ] || { say "$(t st_none_pc)"; return 0; }
-	_age=$(printf '%s\n' "$1" | awk -F'\t' 'NR == 1 || $2 < m {m = $2} END {print m + 0}')
+	pc_has_status "$1" || { say "$(t st_none_pc)"; return 0; }
+	_age=$(printf '%s\n' "$1" | awk -F'\t' '$1 != "@hubver" && (!n++ || $2 < m) {m = $2} END {print m + 0}')
 	say "$(t st_age "$_age")"
 }
 
@@ -256,7 +290,8 @@ pc_table() {
 # pad TEXT WIDTH: left-align by terminal columns (Cyrillic/✓ = 1 column, CJK = 2)
 pad() {
 	# CJK (UTF-8 lead bytes E3-E9, fullwidth forms EF) take two terminal columns
-	printf '%s' "$1" | LC_ALL=C awk -v w="$2" '{ t = $0; gsub(/[\200-\277]/, "", t); u = $0
+	# "\n": an empty text is one empty line for awk, not no input (then it pads too)
+	printf '%s\n' "$1" | LC_ALL=C awk -v w="$2" '{ t = $0; gsub(/[\200-\277]/, "", t); u = $0
 		n = w - length(t) - gsub(/[\343-\351\357]/, "", u); if (n < 1) n = 1
 		s = $0; for (i = 0; i < n; i++) s = s " "; printf "%s", s }'
 }
@@ -406,9 +441,10 @@ echo "GPXV ${v1#gpx } -> $(gpx version 2>/dev/null | sed "s/^gpx //")"
 [ "$rc" = 0 ] || tail -3 /tmp/gpx-update.log | tr -d "\000-\010\013-\037\177"; exit "$rc"'
 
 # Run "gpx update" on every (or one) router through its tunnel, with this PC's key.
-pc_update_routers() { # NAME | all
-	[ "$1" = -y ] && { ASSUME_YES=1; shift; }
-	[ "$2" = -y ] && ASSUME_YES=1
+pc_update_routers() { # [NAME|all] [-y] in any order
+	_who=""
+	for _x in "$@"; do if [ "$_x" = -y ]; then ASSUME_YES=1; else _who=$_x; fi; done
+	set -- "$_who"
 	_nodes=$(pc_nodes)
 	[ -n "$_nodes" ] || { say "$(t pc_11)"; return 0; }
 	if [ -n "$1" ] && [ "$1" != all ]; then
@@ -478,6 +514,87 @@ pc_sync() {
 	done
 	rm -f "$_all"
 	head1 "~/.ssh/config"
+	pc_sshconfig_update
+}
+
+# Reboot routers through their tunnels (key login). The tunnels come back by themselves.
+PC_REBOOT_REMOTE='(sleep 2; reboot) </dev/null >/dev/null 2>&1 & echo GPXR'
+
+pc_reboot_routers() { # [NAME|all] [-y] in any order
+	_who=""
+	for _x in "$@"; do if [ "$_x" = -y ]; then ASSUME_YES=1; else _who=$_x; fi; done
+	set -- "$_who"
+	_nodes=$(pc_nodes)
+	[ -n "$_nodes" ] || { say "$(t pc_11)"; return 0; }
+	if [ -n "$1" ] && [ "$1" != all ]; then
+		_nodes=$(printf '%s\n' "$_nodes" | awk -F'\t' -v n="$1" '$1 == n')
+		[ -n "$_nodes" ] || die "$(t pc_48 "$1")"
+	fi
+	say "$(t rb_warn "$(printf '%s\n' "$_nodes" | grep -c .)")"
+	confirm "$(t rb_confirm)" || return 1
+	_tmp=$(mktemp) || die "mktemp"
+	printf '%s\n' "$_nodes" >"$_tmp"
+	while IFS="$PC_TAB" read -r _n _p _s _h; do
+		if [ "$_s" != online ]; then say "$(t key_offline "$_n")"; continue; fi
+		if ! pc_key_ok "$_h" "$_n" "$_p"; then say "$(t up_nokey_pc "$_n")"; continue; fi
+		if pc_ssh_to "$_h" "$_n" "$_p" "$PC_REBOOT_REMOTE" batch </dev/null 2>/dev/null | grep -q GPXR; then
+			say "$(t rb_ok "$_n")"
+		else
+			say "$(t rb_fail "$_n")"
+		fi
+	done <"$_tmp"
+	rm -f "$_tmp"
+}
+
+# Direct path PC <-> router without the VPS: register routers that only have a VPS
+# tunnel on this PC's own gpx-hub too and give them the answer over the VPS path.
+# The router starts a second tunnel (gpx link add); the VPS one is not restarted.
+pc_add_direct() { # NAME | all
+	case " $(pc_hubs) " in *" self "*) ;; *) die "$(t dp_need_self)" ;; esac
+	_all=$(pc_nodes_all)
+	_want=$(printf '%s\n' "$_all" | awk -F'\t' -v only="$1" '
+		$4 == "self" {self[$1] = 1} $4 == "vps" && $3 == "online" {vps[$1] = $2; order[++n] = $1}
+		END {for (i = 1; i <= n; i++) { r = order[i]; if (!(r in self) && (only == "all" || only == "" || only == r)) print r "\t" vps[r] }}')
+	[ -n "$_want" ] || { say "$(t dp_none)"; return 0; }
+	confirm "$(t dp_confirm "$(printf '%s\n' "$_want" | grep -c .)" "$(hc self HOST):$(hc self SSH_PORT)")" || return 1
+	_tmp=$(mktemp) || die "mktemp"
+	_done=""
+	# a for loop: the steps below may ask (sudo) and must not eat a loop's stdin
+	for _n in $(printf '%s\n' "$_want" | cut -f1); do
+		_p=$(printf '%s\n' "$_want" | awk -F'\t' -v n="$_n" '$1 == n {print $2; exit}')
+		if ! pc_key_ok vps "$_n" "$_p"; then say "$(t up_nokey_pc "$_n")"; continue; fi
+		_can=$(pc_ssh_to vps "$_n" "$_p" 'grep -q link_add_answer /etc/gpguard/lib/link.sh && echo yes' batch </dev/null 2>/dev/null)
+		[ "$_can" = yes ] || { say "$(t dp_old "$_n")"; continue; }
+		_pk=$(pc_ssh_to vps "$_n" "$_p" "dropbearkey -y -f /etc/gpguard/id_dropbear 2>/dev/null | grep -E '^(ssh-|ecdsa-)'" batch </dev/null 2>/dev/null |
+			awk 'NR == 1 {print $1, $2}')
+		case "$_pk" in ssh-*" "* | ecdsa-*" "*) ;; *) say "$(t dp_fail "$_n")"; continue ;; esac
+		_ok=$(pc_hub self nosudo show "$_n" </dev/null 2>/dev/null | tr -d '\r' | grep '^GPX-OK ' | tail -1)
+		if [ -z "$_ok" ]; then
+			pc_hub_tty self add "GPX-JOIN v1 $_n $_pk" 2>&1 | tee "$_tmp"
+			_ok=$(tr -d '\r' <"$_tmp" | grep '^GPX-OK ' | tail -1)
+		fi
+		case "$_ok" in "GPX-OK v1 $_n "*) ;; *) say "$(t dp_fail "$_n")"; continue ;; esac
+		case "$_ok" in *[!A-Za-z0-9.\ -]*) say "$(t dp_fail "$_n")"; continue ;; esac
+		if pc_ssh_to vps "$_n" "$_p" "gpx -y link add '$_ok'" batch </dev/null 2>/dev/null | grep -q '^OK '; then
+			say "$(t dp_added "$_n" "$(printf '%s' "$_ok" | awk '{print $7}')")"
+			_done="$_done $_n"
+		else
+			say "$(t dp_fail "$_n")"
+		fi
+	done
+	rm -f "$_tmp"
+	[ -n "$_done" ] || return 0
+	say ""
+	say "$(t dp_wait)"
+	sleep 20
+	_live=$(pc_hub self nosudo list --raw </dev/null 2>/dev/null)
+	for _n in $_done; do
+		if printf '%s\n' "$_live" | awk -F'\t' -v n="$_n" '$1 == n && $3 == "online" {f = 1} END {exit !f}'; then
+			say "$(t dp_up "$_n")"
+		else
+			say "$(t dp_down "$_n")"
+		fi
+	done
 	pc_sshconfig_update
 }
 
@@ -623,10 +740,14 @@ pc_sshconfig_block() {
 		printf 'Host gpx-hub\n    HostName %s\n    Port %s\n    User %s\n' "$(hc vps HOST)" "$(hc vps SSH_PORT)" "$(hc vps ADMIN)"
 	fi
 	# gpx-NAME = preferred path; with two hubs also gpx-NAME-vps
-	pc_nodes_all | awk -F'\t' '!seen[$1]++ {print $0 "\tmain"; next} {print $0 "\talt"}' |
+	# main name = the path that is online now (this PC first), the other one gets -HUB
+	pc_nodes_all | awk -F'\t' '{ line[NR] = $0; name[NR] = $1
+			if (!($1 in main) || (st[$1] != "online" && $3 == "online")) { main[$1] = NR; st[$1] = $3 } }
+		END { for (i = 1; i <= NR; i++) print line[i] "\t" (main[name[i]] == i ? "main" : "alt") }' |
 		while IFS="$PC_TAB" read -r _n _p _s _h _kind; do
-			_alias="gpx-$_n"
-			[ "$_kind" = alt ] && _alias="gpx-$_n-$_h"
+			_alias="gpx-$_n-$_h"
+			[ "$_kind" = main ] && _alias="gpx-$_n $_alias"
+			pc_both || _alias="gpx-$_n" # one hub: one path, no suffix
 			# plain "ssh NAME" too, when that name is free
 			[ "$_kind" = main ] && case "$_taken" in *" $_n "*) ;; *) _alias="$_alias $_n" ;; esac
 			printf 'Host %s\n    HostName 127.0.0.1\n    Port %s\n    User root\n    HostKeyAlias gpx-%s\n' "$_alias" "$_p" "$_n"
@@ -663,6 +784,8 @@ menu_pc() {
 		say "$(t pc_103)"
 		say "$(t up_item)"
 		say "$(t sy_item_pc)"
+		say "$(t dp_item)"
+		say "$(t rb_item)"
 		say "$(t pc_104)"
 		say "$(t lang_item l)"
 		say ""
@@ -679,6 +802,8 @@ menu_pc() {
 		8) ui_do pc_sshconfig_update ;;
 		9) (pc_direct_list); ui_pause ;;
 		s | S) ui_do pc_sync ;;
+		p | P) printf '%s' "$(t key_which_pc)"; read -r _r || _r=""; ui_do pc_add_direct "${_r:-all}" ;;
+		r | R) printf '%s' "$(t key_which_pc)"; read -r _r || _r=""; ui_do pc_reboot_routers "${_r:-all}" ;;
 		u | U) printf '%s' "$(t key_which_pc)"; read -r _r || _r=""; ui_do pc_update_routers "${_r:-all}" ;;
 		d | D) menu_switch_device; [ "$GPX_SWITCH" = 1 ] && return 0 ;;
 		l | L) lang_choose ;;

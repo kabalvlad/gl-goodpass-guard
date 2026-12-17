@@ -336,7 +336,7 @@ First time:
 Hosts from ~/.ssh/config (e.g. router, router2): item 9 and the check in item 3.
 An unnamed tunnel (connected by hand before gpx) shows as port-NNNN: item 7 names it.
 
-Commands: gpx connect NAME | gpx key [NAME|all] | gpx update-routers [NAME|all] | gpx sync | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+Commands: gpx connect NAME | gpx key [NAME|all] | gpx update-routers [NAME|all] | gpx sync | gpx direct [NAME|all] | gpx reboot-routers [NAME|all] [-y] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx — protection for GL.iNet + GoodPass routers
 
   gpx                          menu (first run: language, then router / computer / server)
@@ -364,6 +364,7 @@ Router:
 
   gpx link request NAME SERVER[:PORT]    step 1: request line for gpx-hub
   gpx link answer "GPX-OK ..."           step 2: gpx-hub answer, turn the tunnel on
+  gpx link add '\''GPX-OK ...'\''              one more server; running tunnels are not restarted
   gpx link on|off|status                 tunnel to the server
   gpx link authorize "KEY"               allow a key to log into the router
   gpx link ssh PORT [user]               log into another router through the server
@@ -470,6 +471,7 @@ M_hub_txt_1='gpx-hub — meeting server for SSH to gpx routers
   gpx-hub cron                 turn on polling every 5 min
   gpx-hub update-routers [NAME|all] [-y]   update gpx on the routers
   gpx-hub sync                 keys of all listed devices -> every router
+  gpx-hub reboot-routers [NAME|all] [-y]   reboot routers
   gpx-hub trust KEY | -        add a device public key to the list (- = stdin)
   gpx-hub keys                 show all keys of the list
   gpx-hub sshconfig            blocks for ~/.ssh/config of another PC (ssh gpx-NAME)
@@ -586,3 +588,25 @@ M_sy_old_hub='the server has an old gpx-hub without sync — update it (on the s
 M_sy_list='These keys get root login to the routers of this server:'
 M_sy_confirm='Spread them?'
 M_tr_usage='usage: gpx-hub trust ssh-ed25519 AAAA... [comment]  or  gpx-hub trust - <file'
+# 0.7.2: reboot, direct path, versions
+M_rb_item='  r) Reboot routers (all or one)'
+M_rb_warn='Rebooting %s router(s). Devices behind a router lose internet for 1–2 minutes (for a GoodPass node — all its clients). Tunnels and protection come back by themselves.'
+M_rb_confirm='Reboot?'
+M_rb_ok='%s: ✓ rebooting'
+M_rb_fail='%s: ✗ could not send the reboot command'
+M_dp_item='  p) Direct path PC ⇄ router without the VPS (a second tunnel to this PC)'
+M_dp_need_self='needs the meeting server "this PC" or "both" (item 5)'
+M_dp_none='every router reachable via the VPS already has a path via this PC'
+M_dp_confirm='%s router(s). Each gets a second tunnel — to this PC (%s); the VPS tunnel is not restarted. The sudo password may be asked. Continue?'
+M_dp_old='%s: old gpx on the router — first u (update routers)'
+M_dp_fail='%s: ✗ could not add the second path'
+M_dp_added='%s: ✓ second tunnel added (port %s on this PC)'
+M_dp_wait='Waiting 20 s for the routers to connect to this PC...'
+M_dp_up='%s: ✓ direct path works'
+M_dp_down='%s: ✗ the tunnel to this PC is not up yet. If the router is in the same network as the PC, the provider router may not let traffic reach its own public IP from inside (no hairpin NAT) — at home use the router local address.'
+M_ln_full='the router already has two servers (link and link2) — no third one'
+M_ln_added='server %s added, the running tunnels were not restarted'
+M_pv_line='  Versions: this PC gpx %s%s'
+M_pv_hub='%s gpx-hub %s'
+M_st_head_both='GP  L1  L2  UPD  VERSION'
+M_ln_add_off='tunnels are switched off (gpx link off) — first gpx link on'

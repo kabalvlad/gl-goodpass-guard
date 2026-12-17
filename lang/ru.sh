@@ -338,7 +338,7 @@ M_pc_txt_1='Компьютер пользователя
 Подключения из ~/.ssh/config (например router, router2): пункт 9 и проверка в пункте 3.
 Туннель без имени (подключён вручную до gpx) виден как port-NNNN: пункт 7 даёт ему имя.
 
-Команды: gpx connect ИМЯ | gpx key [ИМЯ|all] | gpx update-routers [ИМЯ|all] | gpx sync | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+Команды: gpx connect ИМЯ | gpx key [ИМЯ|all] | gpx update-routers [ИМЯ|all] | gpx sync | gpx direct [ИМЯ|all] | gpx reboot-routers [ИМЯ|all] [-y] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx — защита роутера GL.iNet + GoodPass
 
   gpx                          меню (первый запуск: язык, затем роутер / компьютер / сервер)
@@ -366,6 +366,7 @@ M_gp_txt_1='gpx — защита роутера GL.iNet + GoodPass
 
   gpx link request ИМЯ СЕРВЕР[:ПОРТ]     шаг 1: строка-запрос для gpx-hub
   gpx link answer '\''GPX-OK ...'\''           шаг 2: ответ gpx-hub, включить туннель
+  gpx link add '\''GPX-OK ...'\''              ещё один сервер; работающие туннели не перезапускаются
   gpx link on|off|status                 туннель к серверу
   gpx link authorize '\''КЛЮЧ'\''              разрешить ключу вход на роутер
   gpx link ssh ПОРТ [польз.]             зайти на другой роутер через сервер
@@ -472,6 +473,7 @@ M_hub_txt_1='gpx-hub — сервер-посредник для SSH к роут�
   gpx-hub cron                 включить опрос каждые 5 мин
   gpx-hub update-routers [ИМЯ|all] [-y]   обновить gpx на роутерах
   gpx-hub sync                 ключи всех устройств из списка -> на все роутеры
+  gpx-hub reboot-routers [ИМЯ|all] [-y]   перезагрузить роутеры
   gpx-hub trust КЛЮЧ | -       добавить открытый ключ устройства в список (- = из stdin)
   gpx-hub keys                 показать все ключи из списка
   gpx-hub sshconfig            блоки для ~/.ssh/config другого ПК (ssh gpx-ИМЯ)
@@ -588,3 +590,25 @@ M_sy_old_hub='на сервере старый gpx-hub без синхрониз
 M_sy_list='Эти ключи получат вход root на роутеры этого сервера:'
 M_sy_confirm='Разнести их?'
 M_tr_usage='использование: gpx-hub trust ssh-ed25519 AAAA... [комментарий]  или  gpx-hub trust - <файл'
+# 0.7.2: reboot, direct path, versions
+M_rb_item='  r) Перезагрузить роутеры (все или один)'
+M_rb_warn='Перезагрузка роутеров: %s шт. Интернет у устройств за роутером пропадёт на 1–2 минуты (у ноды GoodPass — у всех её клиентов). Туннели и защита поднимутся сами.'
+M_rb_confirm='Перезагрузить?'
+M_rb_ok='%s: ✓ перезагружается'
+M_rb_fail='%s: ✗ команду перезагрузки отправить не удалось'
+M_dp_item='  p) Прямой путь ПК ⇄ роутер без VPS (второй туннель к этому ПК)'
+M_dp_need_self='нужен сервер-посредник «этот ПК» или «оба» (пункт 5)'
+M_dp_none='у всех роутеров, доступных через VPS, уже есть путь через этот ПК'
+M_dp_confirm='Роутеров: %s. Каждый получит второй туннель — к этому ПК (%s); туннель к VPS не перезапускается. Может понадобиться пароль sudo. Продолжить?'
+M_dp_old='%s: на роутере старый gpx — сначала u (обновить роутеры)'
+M_dp_fail='%s: ✗ второй путь добавить не удалось'
+M_dp_added='%s: ✓ второй туннель добавлен (порт %s на этом ПК)'
+M_dp_wait='Жду 20 с, пока роутеры подключатся к этому ПК...'
+M_dp_up='%s: ✓ прямой путь работает'
+M_dp_down='%s: ✗ туннель к этому ПК пока не поднялся. Если роутер в той же сети, что и ПК, роутер провайдера может не пускать на свой же белый IP изнутри (нет hairpin NAT) — дома входите по локальному адресу роутера.'
+M_ln_full='у роутера уже два сервера (link и link2) — третий не добавить'
+M_ln_added='сервер %s добавлен, прежние туннели не перезапускались'
+M_pv_line='  Версии: этот ПК gpx %s%s'
+M_pv_hub='%s gpx-hub %s'
+M_st_head_both='GP  З1  З2  ОБН  ВЕРСИЯ'
+M_ln_add_off='туннели выключены (gpx link off) — сначала gpx link on'

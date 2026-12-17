@@ -3,7 +3,8 @@
 # can be reached by SSH through a PC with a public IP or a VPS.
 
 LINK_KEY=${LINK_KEY:-$GPG_ROOT/id_dropbear}
-LINK_INIT="$INITD/gpguard-link"
+LINK_INIT=${LINK_INIT:-$INITD/gpguard-link}
+LINK_INIT_SRC=${LINK_INIT_SRC:-$GPG_ROOT/files/gpguard-link.init}
 DROPBEAR_AUTH=${DROPBEAR_AUTH:-/etc/dropbear/authorized_keys}
 LINK_LOCAL_BASE=10000 # "gpguard link ssh P" uses local port P+10000
 LINK_SECS="link link2" # up to two meeting servers (e.g. the user PC and a VPS), one tunnel each
@@ -121,6 +122,44 @@ link_join_answer() {
 	link_start
 }
 
+# gpx link add 'GPX-OK v1 NAME HOST PORT USER RPORT': one more meeting server (e.g. the
+# user's PC next to the VPS). Only the new tunnel starts: procd keeps the running one,
+# so a session that came in through it (the PC doing this) is not cut.
+link_add_answer() {
+	set -f
+	# shellcheck disable=SC2086 # split the pasted line into fields on purpose
+	set -- $1
+	set +f
+	[ "$1" = GPX-OK ] && [ "${2:-}" = v1 ] && [ $# = 7 ] || die "$(t ln_15)"
+	valid_name "$3" || die "$(t ln_16)"
+	safe_hostname "$4" || die "$(t ln_17)"
+	valid_port "$5" && valid_port "$7" || die "$(t ln_18)"
+	valid_name "$6" || die "$(t ln_19)"
+	need_root
+	_slot=""
+	for _s in $LINK_SECS; do [ "$(gcfg_get "$_s.host")" = "$4" ] && { _slot=$_s; break; }; done
+	if [ -z "$_slot" ]; then
+		for _s in $LINK_SECS; do [ -z "$(gcfg_get "$_s.rport")" ] && { _slot=$_s; break; }; done
+	fi
+	[ -n "$_slot" ] || die "$(t ln_full)"
+	# tunnels switched off by hand stay off: adding a server must not wake them up
+	[ "$(gcfg_get link.enabled)" = 0 ] && [ -n "$(link_slots)" ] && die "$(t ln_add_off)"
+	say "$(t ln_22 "$4" "$5" "$6" "$3" "$7")"
+	confirm "$(t ln_23)" || return 1
+	gcfg_set "$_slot.host=$4"
+	gcfg_set "$_slot.port=$5"
+	gcfg_set "$_slot.user=$6"
+	gcfg_set "$_slot.rport=$7"
+	[ -n "$(gcfg_get link.name)" ] || gcfg_set "link.name=$3"
+	link_key_ensure
+	gcfg_set link.enabled=1
+	# a changed init file would restart the running tunnel too: keep the one in place
+	[ -f "$LINK_INIT" ] || link_install_init
+	run "$LINK_INIT" enable
+	run "$LINK_INIT" start
+	ok "$(t ln_added "$4")"
+}
+
 safe_hostname() { case "$1" in "" | *[!A-Za-z0-9.-]* | -*) return 1 ;; esac; }
 
 # Where to store an answer for HOST: the slot that already has this host,
@@ -135,8 +174,8 @@ link_slot_for() {
 link_slots() { for _s in $LINK_SECS; do [ -n "$(gcfg_get "$_s.host")" ] && [ -n "$(gcfg_get "$_s.rport")" ] && echo "$_s"; done; }
 
 link_install_init() {
-	cmp -s "$GPG_ROOT/files/gpguard-link.init" "$LINK_INIT" 2>/dev/null && return 0
-	run cp "$GPG_ROOT/files/gpguard-link.init" "$LINK_INIT"
+	cmp -s "$LINK_INIT_SRC" "$LINK_INIT" 2>/dev/null && return 0
+	run cp "$LINK_INIT_SRC" "$LINK_INIT"
 	run chmod +x "$LINK_INIT"
 }
 
