@@ -42,12 +42,9 @@ M_mn_22='  6) Actualizar gpx'
 M_mn_23='  7) Cambiar el tipo de dispositivo'
 M_mn_24='  h) Ayuda   q) Salir'
 M_mn_25='1. Protección (kill switch)   %s'
-M_mn_26='  1) Comprobación detallada'
-M_mn_27='  2) Activar la protección'
-M_mn_28='  3) Desactivar la protección'
-M_mn_29='  4) Prueba en vivo: cliente virtual (apague GoodPass -> debe quedar SIN INTERNET)'
-M_mn_30='  5) Quitar el cliente virtual'
-M_mn_31='  6) Tráfico de dispositivos reales durante 60 s: túnel / directo'
+M_lk_m6='  6) Prueba en vivo: cliente virtual (apague GoodPass -> debe quedar SIN INTERNET)'
+M_lk_m7='  7) Quitar el cliente virtual'
+M_lk_m8='  8) Tráfico de dispositivos reales durante 60 s: túnel / directo'
 M_mn_32='  0) Volver'
 M_mn_33='2. Bloqueo de actualizaciones   %s'
 M_mn_34='  1) Comprobar (dirección, ping, https)'
@@ -213,7 +210,6 @@ M_pc_5='camino: por %s'
 M_pc_6='no existe ese router: %s'
 M_pc_7='  Servidor intermedio sin configurar — opción 5. Aún no hay routers por túneles.'
 M_pc_8='  No hay routers (o el servidor no responde: opción 3).'
-M_pc_9='  %s puerto %s %s'
 M_pc_10='Servidor intermedio sin configurar — opción 5.'
 M_pc_11='No hay routers (o el servidor no responde).'
 M_pc_13='%s%s%s? sin acceso por clave (opción 4) o gpx no instalado'
@@ -340,7 +336,7 @@ La primera vez:
 Conexiones de ~/.ssh/config (p. ej. router, router2): opción 9 y la comprobación de la opción 3.
 Un túnel sin nombre (conectado a mano antes de gpx) aparece como port-NNNN: la opción 7 le da nombre.
 
-Comandos: gpx connect NOMBRE | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+Comandos: gpx connect NOMBRE | gpx key [NOMBRE|all] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx — protección para routers GL.iNet + GoodPass
 
   gpx                          menú (la primera vez: idioma, luego router / ordenador / servidor)
@@ -357,6 +353,7 @@ Router:
   gpx check                    comprobación del kill switch (código de salida 1 si hay FAIL)
 
   gpx protect on|off|status    kill switch: candados 1 y 2, candado DNS, IPv6, UPnP
+  gpx protect lock1|lock2 on|off [min]   un candado; off 10 = desactivar 10 minutos
   gpx test up|run|down         prueba en vivo con un cliente virtual
   gpx test clients [seg]       tráfico de dispositivos reales: túnel / directo
 
@@ -468,6 +465,9 @@ M_hub_txt_1='gpx-hub — servidor intermedio para SSH a routers gpx
   gpx-hub remove NOMBRE        quitar un router (su clave ya no entra)
   gpx-hub import NOMBRE PUERTO añadir a la lista un router configurado a mano
   gpx-hub show NOMBRE          mostrar otra vez la respuesta GPX-OK de un router
+  gpx-hub key NOMBRE|all       acceso sin contraseña: poner la clave en router(s)
+  gpx-hub poll                 consultar los routers ahora (cron lo hace cada 5 min)
+  gpx-hub cron                 activar la consulta cada 5 min
   gpx-hub sshconfig            bloques para ~/.ssh/config de otro PC (ssh gpx-NOMBRE)
   gpx-hub sshconfig local      ~/.ssh/config de este servidor: ssh NOMBRE
   gpx-hub version | help
@@ -502,3 +502,61 @@ M_hub_port_range='el puerto SSH %s no se permite: los puertos %s-%s se dan a los
 M_hub_port_warn='ATENCIÓN: sshd en este servidor escucha en el/los puerto(s) %s, no en %s.'
 M_hub_port_keep='Solo es correcto si el router del proveedor redirige este puerto externo al sshd local (PC en casa tras NAT). En un VPS no. ¿Mantenerlo?'
 M_hub_sshcfg='en este servidor: ssh NOMBRE_DEL_ROUTER (escrito en %s)'
+# 0.7: keys, two locks, router status
+M_key_new='Creando una clave SSH: %s'
+M_key_already='%s: el acceso con clave ya funciona'
+M_key_pass='Escriba la contraseña root del router «%s» (una vez, luego se usa la clave):'
+M_key_fail='%s: no se pudo poner la clave (¿contraseña incorrecta?) — se sigue entrando con contraseña'
+M_key_done='%s: clave añadida — desde ahora sin contraseña'
+M_key_offline='%s: offline, se omite'
+M_key_ask='El acceso con clave a «%s» no funciona (aún no hay clave o se perdió).'
+M_key_ask_choice='  1) Poner la clave y entrar — la contraseña se pide una vez (Enter)\n  2) Entrar solo con contraseña\nOpción: '
+M_key_use_pass='Entrando con contraseña.'
+M_key_which='Nombre del router (all — todos)'
+M_key_which_pc='Nombre del router (Enter — todos): '
+M_hub_key_item='  8) Acceso sin contraseña: poner la clave en router(s)'
+M_st_head='GP  C1  C2  ACT  PING'
+M_st_nokey='sin clave: opción 8 o gpx-hub key %s'
+M_st_nokey_pc='sin clave en el servidor: allí gpx-hub key %s'
+M_st_noanswer='gpx no respondió (¿versión antigua? en el router: gpx update)'
+M_st_node='nodo'
+M_st_ms='%s ms'
+M_st_age='estado de routers: hace %s min (el servidor consulta cada 5 min)'
+M_st_stale='ATENCIÓN: el estado es antiguo — ¿la consulta se detuvo? Activar: sudo gpx-hub cron'
+M_st_never='estado de routers aún no recogido: opción 9 (o espere 5 min)'
+M_st_none_pc='estado de routers: el servidor no lo ofrece (en el servidor: gpx update o reinstalar gpx-hub)'
+M_st_nowrite='no se puede escribir %s'
+M_st_cron_on='consulta de routers cada 5 min: activada (cron, como usuario %s)'
+M_st_cron_none='no hay cron: añada la consulta usted — */5 * * * * %s poll'
+M_st_item='  9) Actualizar el estado de routers ahora'
+M_st_polling='Consultando los routers...'
+M_lk_usage='uso: gpx protect lock1|lock2 on|off [minutos]'
+M_lk_now_on='candado %s activado'
+M_lk_now_off='candado %s desactivado'
+M_lk_legacy2='el candado 2 también está en %s (configuración manual antigua) — desactivarlo no duraría. Quite allí las líneas KS_FWD.'
+M_lk_stays='Desactivando el candado %s. Queda el candado %s — los clientes siguen sin poder salir fuera del túnel.'
+M_lk_last='El candado %s es el último: sin él, si GoodPass cae, los clientes salen a internet con su IP REAL.'
+M_lk_back_in='El candado %s volverá solo dentro de %s min (aunque se pierda la conexión con el router).'
+M_lk_confirm='¿Desactivar el candado %s?'
+M_lk_is_on='candado %s: activado'
+M_lk_is_off='candado %s: desactivado'
+M_lk_is_off_for='candado %s: desactivado, vuelve solo dentro de %s min'
+M_lk_off_by_user='candado %s desactivado a mano (activar: gpx protect lock2 on)'
+M_lk_only='solo candado %s'
+M_lk_on='sí'
+M_lk_off='no'
+M_lk_off_for='no, vuelve en %s min'
+M_lk_up='funciona'
+M_lk_down='NO funciona'
+M_lk_row_t='   Túnel GoodPass (mptun0):              %s'
+M_lk_row_1='   Candado 1 — sin paso LAN → WAN:       %s'
+M_lk_row_2='   Candado 2 — KS_FWD, solo el túnel:    %s'
+M_lk_row_b='   DNS por GoodPass · IPv6 · UPnP:       %s'
+M_lk_m1='  1) Comprobación detallada'
+M_lk_m2='  2) Candado 1: activar / desactivar'
+M_lk_m3='  3) Candado 2: activar / desactivar'
+M_lk_m4='  4) Activar todo'
+M_lk_m5='  5) Desactivar todo'
+M_lk_ask_min='¿Desactivar el candado %s durante cuántos minutos? Enter = 10, 0 = hasta que lo active yo: '
+M_pr_old='el archivo %s es de un gpguard anterior: mismas reglas, se actualiza al cambiar un candado'
+M_hub_sshcfg_broken='~/.ssh/config sin cambios: %s tiene el inicio del bloque gpx-hub sin su final — corríjalo a mano'

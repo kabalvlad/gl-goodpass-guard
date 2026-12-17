@@ -51,7 +51,7 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guar
 
 | 菜单项 | 功能 |
 |---|---|
-| 1. 防护 | 锁 1：禁止 lan→wan 直连。锁 2（`KS_FWD`）：“只能走隧道”，即使锁 1 被打开也依然有效。DNS 锁，关闭 IPv6 和 UPnP。提供检查、“虚拟客户端”实时测试、各设备流量统计（隧道 / 绕行） |
+| 1. 防护 | 锁 1：禁止 lan→wan 直连。锁 2（`KS_FWD`）：“只能走隧道”，即使锁 1 被打开也依然有效。DNS 锁，关闭 IPv6 和 UPnP。两把锁可**分别**开关 — 可将一把关闭 N 分钟来测试另一把，到时自动恢复。提供检查、“虚拟客户端”实时测试、各设备流量统计（隧道 / 绕行） |
 | 2. 更新 | 未经你允许，路由器不检查也不下载更新。GoodCloud 照常工作 |
 | 3. 角色 | 将 MT3000 设为 GoodPass 节点（固件 4.11.1 默认不允许）或客户端，可回滚 |
 | 4. SSH 访问 | 通往中转服务器的常驻隧道。连接只需复制粘贴两次 |
@@ -61,9 +61,9 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guar
 主界面列出通过 gpx 隧道连接的路由器（在线 / 离线）。菜单项：连接路由器、详细表格、连通性检查、把你的密钥发送到路由器（免密码登录）、设置中转服务器、添加路由器、为未命名隧道命名、更新 `~/.ssh/config`、`~/.ssh/config` 中的其他主机。
 
 ```
-#   路由器           连接       防护          更新         角色     固件
-1   tbilisi          ✓ 在线     ✓ 开启        ✓ 已封锁     客户端   4.11.1
-2   minsk            ✗ 离线     -
+#   路由器           连接       GP  锁1 锁2 更新 延迟     角色     固件
+1   tbilisi          ✓ online   ✓   ✓   ✗   ✓    41 毫秒  客户端   4.11.1
+2   minsk            ✗ offline  -
 ```
 
 ---
@@ -100,15 +100,40 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guar
 
 ---
 
+## 免密码登录与路由器状态
+
+**密钥只需写入一次。** 服务器上 `gpx-hub` → 8（或 `gpx-hub key all`），电脑上 `gpx` → 4（或 `gpx key`）。
+若没有密钥，程序会自动创建，并对每台路由器只询问一次 root 密码；密钥已可用的路由器会跳过。
+密钥位于普通 `ssh` 查找的位置：运行程序的用户的 `~/.ssh/id_ed25519`（使用 `sudo gpx-hub` 时是你的用户，而不是 root）。
+因此不用 gpx 也能 `ssh 名称`。路由器上的密码登录保留。若密钥丢失，连接时程序会提示重新写入密钥或使用密码登录。
+
+**路由器状态。** 服务器（VPS 或“本机”）每 5 分钟查询一次路由器（cron，`/etc/cron.d/gpx-hub`），并在列表中显示：
+
+```
+#   名称              端口   连接       GP  锁1 锁2 更新 延迟
+1   tbcl              2223   ✓ online   ✓   ✓   ✓   ✓    38 毫秒
+2   lecmin            2224   ✓ online   ✓   ✓   ✗   ✓    52 毫秒
+3   dmitri            2225   ✓ online   无密钥：第 8 项或 gpx-hub key dmitri
+路由器状态：3 分钟前（服务器每 5 分钟查询一次）
+```
+
+GP — GoodPass 隧道，锁1/锁2 — 两把锁，更新 — 禁止更新，延迟 — 路由器到服务器。第 9 项立即查询。电脑从服务器获取同样的状态，自身不在后台运行任何程序。
+
+**更新。** 在每台设备上执行 `gpx update`（路由器、服务器、电脑）。隧道、密钥和防火墙规则不受影响。旧版 gpx 的路由器仍会列出：锁按整体防护状态显示，GP 显示为短横线。
+
+---
+
 ## 不使用菜单的命令
 
 ```text
 gpx | gpx device [router|pc|server] | help | version | update [版本]
-电脑：    gpx routers [--full] | connect 名称 | net-check
+电脑：    gpx routers [--full] | connect 名称 | net-check | key [名称|all]
 路由器：  gpx status | check | summary | protect on|off|status | test up|run|down|clients
+          gpx protect lock1|lock2 on|off [分钟]   （off 10 = 关闭 10 分钟）
           gpx noupdate on|off|status | role status|node|client|restore
           gpx link request 名称 服务器[:端口] | answer 'GPX-OK ...' | on | off | status
 服务器：  gpx-hub list | add 'GPX-JOIN ...' | ssh 名称 | remove 名称 | import 名称 端口 | init
+          gpx-hub key 名称|all | poll | cron
 ```
 
 命令前的参数：`-n` 只显示将要执行的操作而不做任何更改；`-y` 跳过确认。
@@ -116,7 +141,7 @@ gpx | gpx device [router|pc|server] | help | version | update [版本]
 
 ## 安全
 
-- 安装程序通过 HTTPS 从 GitHub 下载代码并运行，没有签名。若要在所有设备上使用同一版本，请指定标签：`sh -c "$(curl -fsSL .../install.sh)" - v0.6.5`。
+- 安装程序通过 HTTPS 从 GitHub 下载代码并运行，没有签名。若要在所有设备上使用同一版本，请指定标签：`sh -c "$(curl -fsSL .../install.sh)" - v0.7.0`。
 - 服务器上每台路由器都有独立的密钥和端口（`restrict,port-forwarding,permitlisten="端口"`），无法占用其他路由器的端口。`rtunnel` 没有 shell 和密码。
 - 路由器在首次连接时接受服务器的主机密钥，与 `ssh` 首次登录相同。请在确认地址确实是你的服务器时进行首次连接。
 - 路由器密钥 `/etc/gpguard/id_dropbear` 会包含在路由器的配置备份中。如果备份泄露：执行 `gpx-hub remove 名称`，然后重新连接路由器。

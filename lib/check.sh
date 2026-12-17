@@ -51,6 +51,15 @@ check_dns_ipv6_upnp() {
 	if pgrep miniupnpd >/dev/null 2>&1; then bad "$(t ck_15)"; else ok "$(t ck_16)"; fi
 }
 
+# a lock switched off on purpose: say so (and when it comes back)
+check_lock_note() {
+	[ "$(lock_state "$1")" = off ] || return 0
+	_l=$(lock_left "$1")
+	if [ -n "$_l" ]; then info "$(t lk_is_off_for "$1" "$_l")"
+	elif [ "$1" = 2 ] && [ "$(gcfg_get protect.lock2)" = 0 ]; then info "$(t lk_off_by_user 2)"; fi
+	return 0
+}
+
 protect_status() {
 	head1 "$(t ck_17)"
 	_id=$(goodpass_identity)
@@ -60,7 +69,9 @@ protect_status() {
 	fi
 	check_tunnel
 	check_lock1
+	check_lock_note 1
 	check_lock2
+	check_lock_note 2
 	check_dns_ipv6_upnp
 	ks_file_report
 	legacy_protect_report

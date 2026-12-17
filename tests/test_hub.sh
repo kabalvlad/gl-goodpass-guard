@@ -164,3 +164,122 @@ test_hub_add_writes_admin_ssh_config_with_plain_name() {
 	assert_not_contains "$(cat "$cf")" "gpx-tbl"
 	assert_eq "$(grep -c '>>> gpx-hub >>>' "$cf")" 1 "block duplicated"
 }
+
+# ---- 0.7: keys, status polling ----
+hub_online() { echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"; }
+batch_key() { mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 true; }
+
+test_hub_key_skips_router_with_working_key() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub_online
+	out=$(hub key tbilisi)
+	assert_contains "$out" "вход по ключу уже работает"
+	grep -q "umask 077" "$MOCK_LOG" && fail "key sent although it works"
+	return 0
+}
+
+test_hub_key_creates_and_sends_admin_key() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub_online
+	echo 1 >"$MOCK_OUT/$(batch_key).rc"
+	echo 'ssh-ed25519 AAAAadmin admin@vps' >"$HUB_ADMIN_KEY.pub"
+	out=$(hub key all)
+	assert_contains "$out" "Введите пароль root роутера «tbilisi»"
+	grep -q "^ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 root@127.0.0.1 umask 077; read -r k" "$MOCK_LOG" || fail "key not sent: $(grep ^ssh "$MOCK_LOG")"
+}
+
+test_hub_key_makes_a_key_when_none() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub_online
+	echo 1 >"$MOCK_OUT/$(batch_key).rc"
+	hub key tbilisi >/dev/null 2>&1
+	grep -q "^ssh-keygen -q -t ed25519 -N  -f $HUB_ADMIN_KEY" "$MOCK_LOG" || fail "no ssh-keygen: $(cat "$MOCK_LOG")"
+}
+
+test_hub_key_offline_router_is_skipped() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	out=$(hub key all)
+	assert_contains "$out" "tbilisi: offline, пропускаю"
+}
+
+test_hub_poll_and_list_show_states() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub add "GPX-JOIN v1 minsk ssh-ed25519 ${KB}X" >/dev/null
+	hub_online
+	echo 'model=mt3000 fw=4.11.1 role=secondary protect=only1 noupdate=on gp=up lock1=on lock2=off ping=37' \
+		>"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 gpx summary --ping hub.example.org)"
+	hub poll
+	grep -q "^tbilisi	[0-9]*	[0-9]*	model=mt3000" "$HUB_STATE" || fail "state not written: $(cat "$HUB_STATE")"
+	out=$(hub list)
+	assert_contains "$out" "GP  З1  З2  ОБН  ПИНГ"
+	assert_contains "$out" "✓ online   ✓   ✓   ✗   ✓    37 мс"
+	assert_contains "$out" "✗ offline"
+	assert_contains "$out" "мин назад"
+	out=$(hub status)
+	assert_contains "$out" "tbilisi	0	"
+}
+
+test_hub_poll_marks_missing_key() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub_online
+	echo 1 >"$MOCK_OUT/$(batch_key).rc"
+	hub poll
+	assert_contains "$(hub list)" "нет ключа: пункт 8 или gpx-hub key tbilisi"
+}
+
+test_hub_install_sets_up_polling_and_keeps_routers() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	before=$(cat "$HUB_KEYS" "$HUB_DIR/nodes")
+	mkdir -p "$(dirname "$HUB_CRON")"
+	hub install >/dev/null
+	grep -q '^\*/5 \* \* \* \* .* poll' "$HUB_CRON" || fail "no cron line: $(cat "$HUB_CRON")"
+	assert_eq "$(cat "$HUB_KEYS" "$HUB_DIR/nodes")" "$before" "update must not touch routers"
+}
+
+test_hub_poll_keeps_one_run_at_a_time() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub_online
+	mkdir -p "$HUB_STATE.lock"
+	hub poll
+	grep -q "gpx summary" "$MOCK_LOG" && fail "second poll ran while the first holds the lock"
+	[ ! -f "$HUB_STATE" ] || fail "status written by a skipped poll"
+}
+
+test_hub_sshconfig_keeps_symlink_and_backs_up() {
+	hub_seed
+	mkdir -p "$SB/dotfiles" "$(dirname "$HUB_USER_SSH_CONFIG")"
+	printf 'Host mine\n    HostName 10.0.0.1\n' >"$SB/dotfiles/config"
+	ln -s "$SB/dotfiles/config" "$HUB_USER_SSH_CONFIG"
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	[ -L "$HUB_USER_SSH_CONFIG" ] || fail "symlink replaced by a file"
+	grep -q 'Host gpx-tbilisi tbilisi' "$SB/dotfiles/config" || fail "block not written through the link"
+	grep -q 'Host mine' "$SB/dotfiles/config" || fail "user host lost"
+	[ -f "$HUB_USER_SSH_CONFIG.gpx-hub.bak" ] || fail "no backup"
+}
+
+test_hub_sshconfig_leaves_broken_block_alone() {
+	hub_seed
+	mkdir -p "$(dirname "$HUB_USER_SSH_CONFIG")"
+	printf '# >>> gpx-hub >>> (managed)\nHost old\nHost mine\n    HostName 10.0.0.1\n' >"$HUB_USER_SSH_CONFIG"
+	before=$(cat "$HUB_USER_SSH_CONFIG")
+	out=$(hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB")
+	assert_eq "$(cat "$HUB_USER_SSH_CONFIG")" "$before" "broken block: file must stay"
+	assert_contains "$out" "без конца"
+}
+
+test_hub_update_does_not_touch_ssh_config() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	printf 'Host extra\n' >>"$HUB_USER_SSH_CONFIG"
+	before=$(cat "$HUB_USER_SSH_CONFIG")
+	hub install >/dev/null
+	assert_eq "$(cat "$HUB_USER_SSH_CONFIG")" "$before"
+}

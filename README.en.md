@@ -51,7 +51,7 @@ After that just run `gpx`. Change the type from the menu or with `gpx device rou
 
 | Item | What it does |
 |---|---|
-| 1. Protection | Lock 1: no direct lan→wan path. Lock 2 (`KS_FWD`): "tunnel only", works even if lock 1 is opened. DNS lock, IPv6 and UPnP off. Check, live test with a "virtual client", per-device traffic (tunnel / bypass) |
+| 1. Protection | Lock 1: no direct lan→wan path. Lock 2 (`KS_FWD`): "tunnel only", works even if lock 1 is opened. DNS lock, IPv6 and UPnP off. The locks are switched **one by one** — switch one off for N minutes to test the other, it comes back by itself. Check, live test with a "virtual client", per-device traffic (tunnel / bypass) |
 | 2. Updates | The router does not check or download updates unless you say so. GoodCloud keeps working |
 | 3. Role | Make an MT3000 a GoodPass node (firmware 4.11.1 does not allow it) or a client, with rollback |
 | 4. SSH access | Permanent tunnel to the meeting server. Connecting takes two copy-pastes |
@@ -61,8 +61,8 @@ After that just run `gpx`. Change the type from the menu or with `gpx device rou
 The main screen lists the routers connected through gpx tunnels (online / offline). Menu items: connect to a router, detailed table, connectivity check, send your key to a router (password-less login), set up the meeting server, add a router, name an unnamed tunnel, update `~/.ssh/config`, other hosts from `~/.ssh/config`.
 
 ```
-#   ROUTER           LINK       PROTECTION    UPDATES      ROLE     FIRMWARE
-1   tbilisi          ✓ online   ✓ on          ✓ blocked    client   4.11.1
+#   ROUTER           LINK       GP  L1  L2  UPD  PING     ROLE     FIRMWARE
+1   tbilisi          ✓ online   ✓   ✓   ✗   ✓    41 ms    client   4.11.1
 2   minsk            ✗ offline  -
 ```
 
@@ -100,15 +100,40 @@ A router that was connected by hand before gpx shows up as `port-2223`; item 7 g
 
 ---
 
+## Login without a password, router status
+
+**The key is put once.** On the server `gpx-hub` → 8 (or `gpx-hub key all`), on the computer `gpx` → 4 (or `gpx key`).
+The program creates the key if there is none and asks each router's root password once; routers where the key already works are skipped.
+The key is where plain `ssh` looks for it: `~/.ssh/id_ed25519` of the user running the program (with `sudo gpx-hub` — your user, not root).
+So `ssh NAME` works without gpx too. Password login on the router stays. If the key is lost, connecting offers to put it again or to use the password.
+
+**Router status.** The server (VPS or "this PC") asks the routers every 5 minutes (cron, `/etc/cron.d/gpx-hub`) and shows in the list:
+
+```
+#   NAME              PORT   LINK       GP  L1  L2  UPD  PING
+1   tbcl              2223   ✓ online   ✓   ✓   ✓   ✓    38 ms
+2   lecmin            2224   ✓ online   ✓   ✓   ✗   ✓    52 ms
+3   dmitri            2225   ✓ online   no key: item 8 or gpx-hub key dmitri
+router status: 3 min ago (the server asks every 5 min)
+```
+
+GP — GoodPass tunnel, L1/L2 — locks, UPD — updates blocked, PING — from the router to the server. Item 9 asks right away. The computer takes the same status from the server and runs nothing in the background.
+
+**Updating.** `gpx update` on every device (router, server, computer). Tunnels, keys and firewall rules are not touched. A router with an older gpx is still listed: its locks follow the overall protection state and GP shows a dash.
+
+---
+
 ## Commands without the menu
 
 ```text
 gpx | gpx device [router|pc|server] | help | version | update [version]
-Computer:  gpx routers [--full] | connect NAME | net-check
+Computer:  gpx routers [--full] | connect NAME | net-check | key [NAME|all]
 Router:    gpx status | check | summary | protect on|off|status | test up|run|down|clients
+           gpx protect lock1|lock2 on|off [min]   (off 10 = off for 10 minutes)
            gpx noupdate on|off|status | role status|node|client|restore
            gpx link request NAME SERVER[:PORT] | answer 'GPX-OK ...' | on | off | status
 Server:    gpx-hub list | add 'GPX-JOIN ...' | ssh NAME | remove NAME | import NAME PORT | init
+           gpx-hub key NAME|all | poll | cron
 ```
 
 Flags before the command: `-n` shows what would be done without changing anything; `-y` skips questions.
@@ -116,7 +141,7 @@ Anything that changes protection, role or access first says what will change and
 
 ## Security
 
-- The installer downloads code from GitHub over HTTPS and runs it. There is no signature. Pin a tag to get the same version everywhere: `sh -c "$(curl -fsSL .../install.sh)" - v0.6.5`.
+- The installer downloads code from GitHub over HTTPS and runs it. There is no signature. Pin a tag to get the same version everywhere: `sh -c "$(curl -fsSL .../install.sh)" - v0.7.0`.
 - On the server every router has its own key and port (`restrict,port-forwarding,permitlisten="PORT"`), so it cannot take another router's port. `rtunnel` has no shell and no password.
 - The router accepts the server's host key on first connection, like `ssh` does. Connect the first time when you are sure the address is your server.
 - The router key `/etc/gpguard/id_dropbear` ends up in router settings backups. If a backup leaks: `gpx-hub remove NAME` and connect the router again.

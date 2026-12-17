@@ -25,31 +25,53 @@ qs_protect() {
 	node) printf "$M_mn_2" ;;
 	on) st_on "$(t mn_3)" ;;
 	off) st_off "$(t mn_4)" ;;
+	only1) st_warn "$(t lk_only 1)" ;;
+	only2) st_warn "$(t lk_only 2)" ;;
 	*) st_warn "$(t mn_5)" ;;
 	esac
 }
 
-# Plain state of the kill switch: on | off | partial | node
+qs_lock() { # N
+	if [ "$(lock_state "$1")" = on ]; then st_on "$(t lk_on)"; return; fi
+	_l=$(lock_left "$1")
+	if [ -n "$_l" ]; then st_warn "$(t lk_off_for "$_l")"; else st_off "$(t lk_off)"; fi
+}
+qs_tunnel() { if tunnel_up; then st_on "$(t lk_up)"; else st_off "$(t lk_down)"; fi; }
+qs_base() { if base_present; then st_on "$(t lk_on)"; else st_off "$(t lk_off)"; fi; }
+
+# Plain state of the kill switch: on | off | only1 | only2 | partial | node
 protect_state() {
 	[ "$(goodpass_identity)" = primary ] && { echo node; return; }
-	_ks=0
-	iptables -S KS_FWD 2>/dev/null | grep -q REJECT && _ks=1
-	_l1=1 _closed=0
+	_ks=$(lock2_state) _l1=$(lock1_state) _closed=0
 	for s in $(wan_forwardings); do
-		if [ "$(uci -q get "firewall.$s.enabled")" = 0 ]; then _closed=1; else _l1=0; fi
+		[ "$(uci -q get "firewall.$s.enabled")" = 0 ] && _closed=1
 	done
-	if [ "$_ks$_l1" = 11 ]; then echo on
-	elif [ "$_ks" = 0 ] && [ "$_closed" = 0 ]; then echo off
-	else echo partial; fi
+	case "$_l1:$_ks" in
+	on:on) echo on ;;
+	on:off) echo only1 ;;
+	off:on) if [ "$_closed" = 1 ]; then echo partial; else echo only2; fi ;;
+	*) if [ "$_closed" = 1 ]; then echo partial; else echo off; fi ;;
+	esac
 }
 
-# One line for the user computer's router table (gpx summary).
+# Round trip in ms from the router to its meeting server (asked by gpx-hub / the PC).
+summary_ping() { # HOST
+	case "$1" in "" | *[!A-Za-z0-9.:-]* | -*) echo -; return ;; esac
+	ping -c 3 -W 2 "$1" 2>/dev/null | LC_ALL=C awk '/min\/avg/ {split($0, a, "= "); split(a[2], b, "/"); printf "%d", b[2] + 0.5; f = 1} END {if (!f) print "-"}'
+}
+
+# One line for the user computer's / server's router table (gpx summary [--ping HOST]).
+# Older readers take the first fields only: new ones are added at the end.
 router_summary() {
+	_ph=""
+	[ "$1" = --ping ] && _ph=$2
 	if nu_all_listed; then _nu=on; else _nu=off; fi
-	printf 'model=%s fw=%s role=%s protect=%s noupdate=%s\n' \
+	if tunnel_up; then _gp=up; else _gp=down; fi
+	printf 'model=%s fw=%s role=%s protect=%s noupdate=%s gp=%s lock1=%s lock2=%s ping=%s\n' \
 		"$(tr -d ' \t\r\n' <"$HW_MODEL_FILE" 2>/dev/null || echo ?)" \
 		"$(tr -d ' \t\r\n' </etc/glversion 2>/dev/null || echo ?)" \
-		"$(goodpass_identity)" "$(protect_state)" "$_nu"
+		"$(goodpass_identity)" "$(protect_state)" "$_nu" "$_gp" "$(lock1_state)" "$(lock2_state)" \
+		"$(if [ -n "$_ph" ]; then summary_ping "$_ph"; else echo -; fi)"
 }
 
 qs_noupdate() { if nu_all_listed; then st_on "$(t mn_6)"; else st_off "$(t mn_7)"; fi; }
@@ -113,25 +135,47 @@ menu_main() {
 menu_protect() {
 	while :; do
 		ui_title "$(t mn_25 "$(qs_protect)")"
-		say "$(t mn_26)"
-		say "$(t mn_27)"
-		say "$(t mn_28)"
-		say "$(t mn_29)"
-		say "$(t mn_30)"
-		say "$(t mn_31)"
+		say "$(t lk_row_t "$(qs_tunnel)")"
+		say "$(t lk_row_1 "$(qs_lock 1)")"
+		say "$(t lk_row_2 "$(qs_lock 2)")"
+		say "$(t lk_row_b "$(qs_base)")"
+		ui_line
+		say "$(t lk_m1)"
+		say "$(t lk_m2)"
+		say "$(t lk_m3)"
+		say "$(t lk_m4)"
+		say "$(t lk_m5)"
+		say "$(t lk_m6)"
+		say "$(t lk_m7)"
+		say "$(t lk_m8)"
 		say ""
 		say "$(t mn_32)"
 		ui_read
 		case "$UI_IN" in
 		1) ui_do protect_status ;;
-		2) ui_do protect_on ;;
-		3) ui_do protect_off ;;
-		4) ui_do kst_up_run ;;
-		5) ui_do kst_down ;;
-		6) ui_do kst_clients 60 ;;
+		2) menu_lock_toggle 1 ;;
+		3) menu_lock_toggle 2 ;;
+		4) ui_do protect_on ;;
+		5) ui_do protect_off ;;
+		6) ui_do kst_up_run ;;
+		7) ui_do kst_down ;;
+		8) ui_do kst_clients 60 ;;
 		0 | q | Q) return ;;
 		esac
 	done
+}
+
+# on -> ask for how long to switch it off (Enter = 10 min, 0 = until switched on by hand)
+menu_lock_toggle() {
+	if [ "$(lock_state "$1")" = off ]; then
+		ui_do lock_set "$1" on
+		return
+	fi
+	printf "$M_lk_ask_min" "$1"
+	read -r _m || _m=""
+	_m=${_m:-10}
+	case "$_m" in *[!0-9]*) return ;; esac
+	ui_do lock_set "$1" off "$_m"
 }
 
 menu_noupdate() {

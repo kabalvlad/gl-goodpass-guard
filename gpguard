@@ -6,7 +6,7 @@ _self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 GPG_ROOT=${GPG_ROOT:-$(cd "$(dirname "$_self")" && pwd)}
 GPG_REPO=${GPG_REPO:-kabalvlad/gl-goodpass-guard}
 
-for _m in common lang protect check kstest noupdate role link menu device pc; do
+for _m in common lang protect lock check kstest noupdate role link menu device pc; do
 	# shellcheck source=/dev/null
 	. "$GPG_ROOT/lib/$_m.sh"
 done
@@ -65,6 +65,7 @@ cmd_boot() {
 	done
 	sleep "${GPG_BOOT_DELAY:-30}"
 	noupdate_boot
+	lock_timer_pending && lock_timer_spawn
 	if [ "$(gcfg_get link.enabled)" = 1 ]; then
 		link_install_init
 		"$LINK_INIT" enable
@@ -81,6 +82,9 @@ dispatch_sub() { # $1 = module, $2 = action, rest = args
 	protect:on) protect_on ;;
 	protect:off) protect_off ;;
 	protect:status) protect_status ;;
+	protect:lock1) lock_set 1 "$1" "$2" ;;
+	protect:lock2) lock_set 2 "$1" "$2" ;;
+	protect:timer) lock_timer_run ;;
 	test:up) kst_up ;;
 	test:run) kst_run ;;
 	test:down) kst_down ;;
@@ -123,7 +127,8 @@ main() {
 	routers) if [ "$1" = --full ]; then pc_table; else pc_list; pc_direct_hosts | while read -r _d; do say "$(t gp_9 "$_d")"; done; fi ;;
 	connect) [ -n "$1" ] || die "$(t gp_10)"; pc_connect "$1" ;;
 	net-check) pc_check ;;
-	summary) router_summary ;;
+	summary) router_summary "$@" ;;
+	key) pc_send_key "${1:-all}" ;;
 	status) cmd_status ;;
 	check) protect_status; [ "$GPG_FAILS" = 0 ] ;;
 	boot) cmd_boot ;;

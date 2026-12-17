@@ -105,7 +105,7 @@ pc_nodes() {
 # "batch" adds non-interactive options (checks, summaries).
 pc_ssh_to() {
 	_hub=$1 _n=$2 _p=$3 _cmd=${4:-} _batch=${5:-}
-	set -- -o "HostKeyAlias=gpx-$_n" -p "$_p"
+	set -- -o "HostKeyAlias=gpx-$_n" -o StrictHostKeyChecking=accept-new -p "$_p"
 	[ "$_hub" = vps ] && set -- -J "$(pc_vps_target):$(hc vps SSH_PORT)" "$@"
 	[ "$_batch" = batch ] && set -- "$@" -o BatchMode=yes -o ConnectTimeout=8
 	if [ -n "$_cmd" ]; then ssh "$@" root@127.0.0.1 "$_cmd"; else ssh "$@" root@127.0.0.1; fi
@@ -121,6 +121,13 @@ $_l
 EOF
 		[ "$_s" = online ] || warn "$(t pc_4 "$1")"
 		pc_both && info "$(t pc_5 "$(pc_hub_short "$_h")")"
+		# key missing or lost: offer to put it, or log in with the password
+		if [ "$_s" = online ] && [ -t 0 ] && ! pc_key_ok "$_h" "$1" "$_p"; then
+			say "$(t key_ask "$1")"
+			printf '%s' "$(t key_ask_choice)"
+			read -r _c || _c=""
+			case "$_c" in 2) ;; *) (pc_send_key "$1") || say "$(t key_use_pass)" ;; esac
+		fi
 		pc_ssh_to "$_h" "$1" "$_p"
 		return
 	fi
@@ -140,6 +147,43 @@ pc_link_label() { # STATUS HUB
 	else printf '✓ online'; fi
 }
 
+# Router states the hub collects every 5 minutes: name<TAB>age<TAB>ms<TAB>summary<TAB>hub
+pc_status_all() {
+	for _h in $(pc_hubs); do
+		if [ "$_h" = vps ]; then
+			# no password prompt on every screen redraw: without a key just no status
+			ssh -o BatchMode=yes -o ConnectTimeout=8 -p "$(hc vps SSH_PORT)" "$(pc_vps_target)" "gpx-hub status" </dev/null
+		else
+			"$HUB_LOCAL" status
+		fi 2>/dev/null | tr -d '\r' |
+			awk -F'\t' -v OFS='\t' -v h="$_h" 'NF >= 4 && $2 ~ /^[0-9]+$/ {print $1, $2, $3, $4, h}'
+	done
+}
+
+mark() { case "$1" in on | up) printf '✓' ;; off | down) printf '✗' ;; partial) printf '!' ;; *) printf '%s' "${1:--}" ;; esac; }
+
+# GP L1 L2 UPD PING cells (same as gpx-hub list)
+status_cells() { # SUMMARY NAME
+	case "$1" in
+	nokey) t st_nokey_pc "$2"; return ;;
+	noanswer) t st_noanswer; return ;;
+	"") printf '%s' '-'; return ;;
+	esac
+	_pr=$(sum_get protect "$1") _l1=$(sum_get lock1 "$1") _l2=$(sum_get lock2 "$1")
+	[ -n "$_l1" ] || { _l1=$_pr; _l2=$_pr; }
+	if [ "$_pr" = node ]; then _l1=$(t st_node) _l2=""; fi
+	_pg=$(sum_get ping "$1")
+	case "$_pg" in "" | -) _pg=- ;; *) _pg=$(t st_ms "$_pg") ;; esac
+	printf '%s%s%s%s%s' "$(pad "$(mark "$(sum_get gp "$1")")" 4)" "$(pad "$(mark "$_l1")" 4)" \
+		"$(pad "$(mark "$_l2")" 4)" "$(pad "$(mark "$(sum_get noupdate "$1")")" 5)" "$_pg"
+}
+
+# cells for NAME from the hub cache (preferred hub first); empty when the hub has none
+pc_cells_for() { # NAME STATUS-LINES
+	_sl=$(printf '%s\n' "$2" | awk -F'\t' -v n="$1" '$1 == n {print $4; exit}')
+	[ -n "$_sl" ] && status_cells "$_sl" "$1"
+}
+
 # Short list for the main screen: routers connected through our tunnels.
 pc_list() {
 	if [ -z "$(pc_hubs)" ]; then
@@ -151,18 +195,32 @@ pc_list() {
 		say "$(t pc_8)"
 		return 0
 	fi
+	_sts=$(pc_status_all)
+	[ -n "$_sts" ] && say "  $(pad "" 20)$(pad "" 7)$(pad "" 11)$(t st_head)"
 	if ! pc_both; then
 		printf '%s\n' "$_all" | while IFS="$PC_TAB" read -r _n _p _s _h; do
 			if [ "$_s" = online ]; then _st="✓ online"; else _st="✗ offline"; fi
-			say "$(t pc_9 "$(pad "$_n" 20)" "$(pad "$_p" 6)" "$_st")"
+			_c=""
+			[ "$_s" = online ] && _c=$(pc_cells_for "$_n" "$_sts")
+			say "  $(pad "$_n" 20)$(pad "$_p" 7)$(pad "$_st" 11)$_c"
 		done
+		pc_status_note "$_sts"
 		return 0
 	fi
 	printf '%s\n' "$_all" | cut -f1 | awk '!seen[$0]++' | while read -r _n; do
 		_paths=$(printf '%s\n' "$_all" | awk -F'\t' -v n="$_n" -v f="$M_pc_path" -v pc="$(t pc_1)" '$1 == n {
 			printf "%s", sep; printf f, ($4 == "self" ? pc : "VPS"), ($3 == "online" ? "✓" : "✗"), $2; sep = "   " }')
 		say "  $(pad "$_n" 20) $_paths"
+		_c=$(pc_cells_for "$_n" "$_sts")
+		[ -n "$_c" ] && say "  $(pad "" 20) $_c"
 	done
+	pc_status_note "$_sts"
+}
+
+pc_status_note() { # STATUS-LINES: how old the hub data is
+	[ -n "$1" ] || { say "$(t st_none_pc)"; return 0; }
+	_age=$(printf '%s\n' "$1" | awk -F'\t' 'NR == 1 || $2 < m {m = $2} END {print m + 0}')
+	say "$(t st_age "$_age")"
 }
 
 # Full table: asks every online router for its state (gpx summary) over SSH.
@@ -170,7 +228,7 @@ pc_table() {
 	[ -n "$(pc_hubs)" ] || { say "$(t pc_10)"; return 0; }
 	_nodes=$(pc_nodes)
 	[ -n "$_nodes" ] || { say "$(t pc_11)"; return 0; }
-	say "$(pad "#" 4)$(pad "$(t col_router)" 17)$(pad "$(t col_link)" 11)$(pad "$(t col_protect)" 14)$(pad "$(t col_updates)" 13)$(pad "$(t col_role)" 9)$(t col_fw)"
+	say "$(pad "#" 4)$(pad "$(t col_router)" 17)$(pad "$(t col_link)" 11)$(pad "$(t st_head)" 26)$(pad "$(t col_role)" 9)$(t col_fw)"
 	_i=0
 	printf '%s\n' "$_nodes" | while IFS="$PC_TAB" read -r _n _p _s _h; do
 		_i=$((_i + 1))
@@ -179,12 +237,14 @@ pc_table() {
 			say "$(pad "$_i" 4)$(pad "$_n" 17)$(pad "$_lk" 11)-"
 			continue
 		fi
-		_sum=$(pc_ssh_to "$_h" "$_n" "$_p" 'gpx summary' batch </dev/null 2>/dev/null)
+		_ph=$(hc "$_h" HOST)
+		safe_host "$_ph" || _ph=""
+		_sum=$(pc_ssh_to "$_h" "$_n" "$_p" "gpx summary${_ph:+ --ping $_ph}" batch </dev/null 2>/dev/null | tr -d '\r' | grep '^model=' | tail -1)
 		if [ -z "$_sum" ]; then
 			say "$(t pc_13 "$(pad "$_i" 4)" "$(pad "$_n" 17)" "$(pad "$_lk" 11)")"
 			continue
 		fi
-		say "$(pad "$_i" 4)$(pad "$_n" 17)$(pad "$_lk" 11)$(pad "$(sum_label protect "$(sum_get protect "$_sum")")" 14)$(pad "$(sum_label noupdate "$(sum_get noupdate "$_sum")")" 13)$(pad "$(sum_label role "$(sum_get role "$_sum")")" 9)$(sum_get fw "$_sum")"
+		say "$(pad "$_i" 4)$(pad "$_n" 17)$(pad "$_lk" 11)$(pad "$(status_cells "$_sum" "$_n")" 26)$(pad "$(sum_label role "$(sum_get role "$_sum")")" 9)$(sum_get fw "$_sum")"
 	done
 }
 
@@ -299,19 +359,31 @@ pc_key_ensure() {
 	ssh-keygen -q -t ed25519 -N "" -f "$PC_KEY" || die "ssh-keygen"
 }
 
+# Router side of "put my key" (same as gpx-hub): key from stdin, added once.
+PC_KEY_REMOTE='umask 077; read -r k; case "$k" in ssh-*|ecdsa-*) ;; *) exit 3 ;; esac
+if [ -d /etc/dropbear ]; then f=/etc/dropbear/authorized_keys; else mkdir -p ~/.ssh; f=~/.ssh/authorized_keys; fi
+touch "$f"; grep -qxF "$k" "$f" || printf "%s\n" "$k" >>"$f"; chmod 600 "$f"'
+
+pc_key_ok() { pc_ssh_to "$1" "$2" "$3" true batch </dev/null >/dev/null 2>&1; } # HUB NAME PORT
+
 # Put this PC's public key on a router (asks the router root password once).
-pc_send_key() {
+pc_send_key() { # NAME | all
+	if [ -z "$1" ] || [ "$1" = all ]; then
+		_rc=0
+		for _r in $(pc_nodes | cut -f1); do say "== $_r =="; (pc_send_key "$_r") || _rc=1; done
+		return $_rc
+	fi
 	_l=$(pc_node_line "$1")
 	[ -n "$_l" ] || die "$(t pc_48 "$1")"
 	IFS="$PC_TAB" read -r _n _p _s _h <<EOF
 $_l
 EOF
+	[ "$_s" = online ] || { warn "$(t pc_4 "$1")"; return 1; }
+	if pc_key_ok "$_h" "$1" "$_p"; then ok "$(t key_already "$1")"; return 0; fi
 	pc_key_ensure
-	_k=$(cat "$PC_KEY.pub")
-	case "$_k" in *"'"*) die "$(t pc_49)" ;; esac
 	say "$(t pc_50 "$1")"
-	pc_ssh_to "$_h" "$1" "$_p" "umask 077; mkdir -p /etc/dropbear; f=/etc/dropbear/authorized_keys; touch \$f; grep -qxF '$_k' \$f || echo '$_k' >> \$f" &&
-		ok "$(t pc_51 "$1")"
+	pc_ssh_to "$_h" "$1" "$_p" "$PC_KEY_REMOTE" <"$PC_KEY.pub" || { bad "$(t key_fail "$1")"; return 1; }
+	if pc_key_ok "$_h" "$1" "$_p"; then ok "$(t pc_51 "$1")"; else bad "$(t key_fail "$1")"; return 1; fi
 }
 
 # Register a router on every active hub and print ONE line for the router to paste.
@@ -501,7 +573,7 @@ menu_pc() {
 		1) _r=$(pc_pick_router) && [ -n "$_r" ] && (pc_connect "$_r"); ui_pause ;;
 		2) ui_do pc_table ;;
 		3) ui_do pc_check ;;
-		4) _r=$(pc_pick_router) && [ -n "$_r" ] && (pc_send_key "$_r"); ui_pause ;;
+		4) printf '%s' "$(t key_which_pc)"; read -r _r || _r=""; (pc_send_key "${_r:-all}"); ui_pause ;;
 		5) menu_pc_hub ;;
 		6) ui_do pc_add_router ;;
 		7) ui_do pc_import ;;

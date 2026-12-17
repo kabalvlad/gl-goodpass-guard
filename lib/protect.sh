@@ -80,6 +80,9 @@ protect_on() {
 	tunnel_up || warn "$(t pr_2)"
 	say "$(t pr_3 "$KS_FILE")"
 	confirm "$(t pr_4)" || return 1
+	gcfg_set protect.lock2=1
+	gcfg_del protect.lock1_until
+	gcfg_del protect.lock2_until
 	lock1_close
 	ipv6_off
 	upnp_off
@@ -95,11 +98,11 @@ protect_off() {
 	say "$(t pr_5)"
 	warn "$(t pr_6)"
 	confirm "$(t pr_7)" || return 1
-	run uci -q delete firewall.killswitch
 	lock1_open
-	backup_file "$KS_FILE"
-	run rm -f "$KS_FILE"
-	remove_line "$SYSUPGRADE_CONF" "$KS_FILE"
+	base_remove
+	gcfg_del protect.lock2
+	gcfg_del protect.lock1_until
+	gcfg_del protect.lock2_until
 	run "$INITD/firewall" restart
 	legacy_protect_report
 }
@@ -119,6 +122,8 @@ ks_file_report() {
 		bad "$(t pr_10 "$KS_FILE")"
 	elif cmp -s "$KS_SRC" "$KS_FILE"; then
 		ok "$(t pr_11 "$KS_FILE")"
+	elif grep -q 'KS_FWD' "$KS_FILE" && ! grep -q 'gpguard.protect.lock2' "$KS_FILE"; then
+		info "$(t pr_old "$KS_FILE")" # gpguard before 0.7: same rules, lock 2 not switchable yet
 	else
 		warn "$(t pr_12 "$KS_FILE")"
 	fi

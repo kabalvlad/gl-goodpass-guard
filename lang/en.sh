@@ -42,12 +42,9 @@ M_mn_22='  6) Update gpx'
 M_mn_23='  7) Change device type'
 M_mn_24='  h) Help   q) Quit'
 M_mn_25='1. Protection (kill switch)   %s'
-M_mn_26='  1) Detailed check'
-M_mn_27='  2) Turn protection on'
-M_mn_28='  3) Turn protection off'
-M_mn_29='  4) Live test: virtual client (turn GoodPass off -> must be NO INTERNET)'
-M_mn_30='  5) Remove the virtual client'
-M_mn_31='  6) Traffic of real devices for 60 s: tunnel / bypass'
+M_lk_m6='  6) Live test: virtual client (turn GoodPass off -> must be NO INTERNET)'
+M_lk_m7='  7) Remove the virtual client'
+M_lk_m8='  8) Traffic of real devices for 60 s: tunnel / bypass'
 M_mn_32='  0) Back'
 M_mn_33='2. Update blocking   %s'
 M_mn_34='  1) Check (address, ping, https)'
@@ -213,7 +210,6 @@ M_pc_5='path: via %s'
 M_pc_6='no such router: %s'
 M_pc_7='  Meeting server not set up — item 5. No routers through tunnels yet.'
 M_pc_8='  No routers (or the server is unreachable: item 3).'
-M_pc_9='  %s port %s %s'
 M_pc_10='Meeting server not set up — item 5.'
 M_pc_11='No routers (or the server is unreachable).'
 M_pc_13='%s%s%s? no key login (item 4) or gpx not installed'
@@ -340,7 +336,7 @@ First time:
 Hosts from ~/.ssh/config (e.g. router, router2): item 9 and the check in item 3.
 An unnamed tunnel (connected by hand before gpx) shows as port-NNNN: item 7 names it.
 
-Commands: gpx connect NAME | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+Commands: gpx connect NAME | gpx key [NAME|all] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx — protection for GL.iNet + GoodPass routers
 
   gpx                          menu (first run: language, then router / computer / server)
@@ -357,6 +353,7 @@ Router:
   gpx check                    kill switch check (exit code 1 if there is a FAIL)
 
   gpx protect on|off|status    kill switch: locks 1 and 2, DNS lock, IPv6, UPnP
+  gpx protect lock1|lock2 on|off [min]   one lock; off 10 = switch off for 10 minutes
   gpx test up|run|down         live test with a virtual client
   gpx test clients [sec]       traffic of real devices: tunnel / bypass
 
@@ -468,6 +465,9 @@ M_hub_txt_1='gpx-hub — meeting server for SSH to gpx routers
   gpx-hub remove NAME          remove a router (its key no longer gets in)
   gpx-hub import NAME PORT     add a router set up by hand to the list
   gpx-hub show NAME            show the GPX-OK answer for a router again
+  gpx-hub key NAME|all         login without a password: put the key on router(s)
+  gpx-hub poll                 ask the routers now (cron does it every 5 min)
+  gpx-hub cron                 turn on polling every 5 min
   gpx-hub sshconfig            blocks for ~/.ssh/config of another PC (ssh gpx-NAME)
   gpx-hub sshconfig local      ~/.ssh/config of this server: ssh NAME
   gpx-hub version | help
@@ -502,3 +502,61 @@ M_hub_port_range='SSH port %s is not allowed: ports %s-%s are given to routers f
 M_hub_port_warn='WARNING: sshd on this server listens on port(s) %s, not %s.'
 M_hub_port_keep='That is right only if the provider router forwards this external port to the local sshd (PC at home behind NAT). Not on a VPS. Keep it?'
 M_hub_sshcfg='on this server: ssh ROUTER_NAME (written to %s)'
+# 0.7: keys, two locks, router status
+M_key_new='Creating an SSH key: %s'
+M_key_already='%s: key login already works'
+M_key_pass='Enter the root password of router "%s" (once, then the key is used):'
+M_key_fail='%s: could not put the key (wrong password?) — login stays with the password'
+M_key_done='%s: key added — from now on no password'
+M_key_offline='%s: offline, skipped'
+M_key_ask='Key login to "%s" does not work (no key yet, or it was lost).'
+M_key_ask_choice='  1) Put the key and log in — the password is asked once (Enter)\n  2) Just log in with the password\nChoice: '
+M_key_use_pass='Logging in with the password.'
+M_key_which='Router name (all — every router)'
+M_key_which_pc='Router name (Enter — all): '
+M_hub_key_item='  8) Login without a password: put the key on router(s)'
+M_st_head='GP  L1  L2  UPD  PING'
+M_st_nokey='no key: item 8 or gpx-hub key %s'
+M_st_nokey_pc='no key on the server: there run gpx-hub key %s'
+M_st_noanswer='gpx did not answer (old version? on the router: gpx update)'
+M_st_node='node'
+M_st_ms='%s ms'
+M_st_age='router status: %s min ago (the server asks every 5 min)'
+M_st_stale='WARNING: the status is old — polling stopped? Turn on: sudo gpx-hub cron'
+M_st_never='router status not collected yet: item 9 (or wait 5 min)'
+M_st_none_pc='router status: the server does not provide it (on the server: gpx update or reinstall gpx-hub)'
+M_st_nowrite='cannot write %s'
+M_st_cron_on='router polling every 5 min: on (cron, as user %s)'
+M_st_cron_none='cron not found: add the polling yourself — */5 * * * * %s poll'
+M_st_item='  9) Refresh router status now'
+M_st_polling='Asking the routers...'
+M_lk_usage='usage: gpx protect lock1|lock2 on|off [minutes]'
+M_lk_now_on='lock %s on'
+M_lk_now_off='lock %s off'
+M_lk_legacy2='lock 2 is also written in %s (old manual setup) — switching it off would not hold. Remove the KS_FWD lines there.'
+M_lk_stays='Switching lock %s off. Lock %s stays — clients still cannot go around the tunnel.'
+M_lk_last='Lock %s is the last one: without it clients go online with their REAL IP when GoodPass drops.'
+M_lk_back_in='Lock %s comes back by itself in %s min (even if the connection to the router is lost).'
+M_lk_confirm='Switch lock %s off?'
+M_lk_is_on='lock %s: on'
+M_lk_is_off='lock %s: off'
+M_lk_is_off_for='lock %s: off, comes back by itself in %s min'
+M_lk_off_by_user='lock %s switched off by hand (turn on: gpx protect lock2 on)'
+M_lk_only='only lock %s'
+M_lk_on='on'
+M_lk_off='off'
+M_lk_off_for='off, back in %s min'
+M_lk_up='up'
+M_lk_down='DOWN'
+M_lk_row_t='   GoodPass tunnel (mptun0):           %s'
+M_lk_row_1='   Lock 1 — no LAN → WAN path:         %s'
+M_lk_row_2='   Lock 2 — KS_FWD, tunnel only:       %s'
+M_lk_row_b='   DNS via GoodPass · IPv6 · UPnP:     %s'
+M_lk_m1='  1) Detailed check'
+M_lk_m2='  2) Lock 1: on / off'
+M_lk_m3='  3) Lock 2: on / off'
+M_lk_m4='  4) Turn everything on'
+M_lk_m5='  5) Turn everything off'
+M_lk_ask_min='Switch lock %s off for how many minutes? Enter = 10, 0 = until I turn it on: '
+M_pr_old='file %s is from an older gpguard: same rules, refreshed when a lock is switched'
+M_hub_sshcfg_broken='~/.ssh/config left as is: %s has a gpx-hub block start without its end — fix it by hand'

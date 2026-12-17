@@ -42,12 +42,9 @@ M_mn_22='  6) 更新 gpx'
 M_mn_23='  7) 更改设备类型'
 M_mn_24='  h) 帮助   q) 退出'
 M_mn_25='1. 防护（kill switch）   %s'
-M_mn_26='  1) 详细检查'
-M_mn_27='  2) 开启防护'
-M_mn_28='  3) 关闭防护'
-M_mn_29='  4) 实时测试：虚拟客户端（关闭 GoodPass -> 应当完全断网）'
-M_mn_30='  5) 移除虚拟客户端'
-M_mn_31='  6) 真实设备 60 秒内的流量：隧道 / 绕行'
+M_lk_m6='  6) 实时测试：虚拟客户端（关闭 GoodPass -> 应当完全断网）'
+M_lk_m7='  7) 移除虚拟客户端'
+M_lk_m8='  8) 真实设备 60 秒内的流量：隧道 / 绕行'
 M_mn_32='  0) 返回'
 M_mn_33='2. 禁止更新   %s'
 M_mn_34='  1) 检查（地址、ping、https）'
@@ -213,7 +210,6 @@ M_pc_5='路径：经由%s'
 M_pc_6='没有这台路由器：%s'
 M_pc_7='  中转服务器未配置 —— 菜单项 5。暂时没有经隧道连接的路由器。'
 M_pc_8='  没有路由器（或服务器不可达：菜单项 3）。'
-M_pc_9='  %s 端口 %s %s'
 M_pc_10='中转服务器未配置 —— 菜单项 5。'
 M_pc_11='没有路由器（或服务器不可达）。'
 M_pc_13='%s%s%s? 无法用密钥登录（菜单项 4）或未安装 gpx'
@@ -340,7 +336,7 @@ M_pc_txt_1='用户电脑
 ~/.ssh/config 中的连接（例如 router、router2）：菜单项 9，以及菜单项 3 中的检查。
 未命名的隧道（在使用 gpx 之前手动连接）显示为 port-NNNN：菜单项 7 为其命名。
 
-命令：gpx connect 名称 | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+命令：gpx connect 名称 | gpx key [名称|all] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx —— GL.iNet + GoodPass 路由器防护工具
 
   gpx                          菜单（首次运行：先选语言，再选 路由器 / 电脑 / 服务器）
@@ -357,6 +353,7 @@ M_gp_txt_1='gpx —— GL.iNet + GoodPass 路由器防护工具
   gpx check                    检查 kill switch（有 FAIL 时退出码为 1）
 
   gpx protect on|off|status    kill switch：锁 1 和锁 2、DNS 锁、IPv6、UPnP
+  gpx protect lock1|lock2 on|off [分钟]   单把锁；off 10 = 关闭 10 分钟
   gpx test up|run|down         用虚拟客户端实时测试
   gpx test clients [秒]        真实设备流量：隧道 / 绕行
 
@@ -468,6 +465,9 @@ M_hub_txt_1='gpx-hub —— 用于 SSH 访问 gpx 路由器的中转服务器
   gpx-hub remove 名称          删除路由器（其密钥不再允许登录）
   gpx-hub import 名称 端口     把手动配置的路由器加入列表
   gpx-hub show 名称            再次显示该路由器的 GPX-OK 回复
+  gpx-hub key 名称|all         免密码登录：把密钥写入路由器
+  gpx-hub poll                 立即查询路由器（cron 每 5 分钟执行一次）
+  gpx-hub cron                 开启每 5 分钟查询
   gpx-hub sshconfig            用于另一台电脑 ~/.ssh/config 的配置块（ssh gpx-名称）
   gpx-hub sshconfig local      本服务器的 ~/.ssh/config：ssh 名称
   gpx-hub version | help
@@ -502,3 +502,61 @@ M_hub_port_range='不能使用 SSH 端口 %s：端口 %s-%s 留给路由器的�
 M_hub_port_warn='警告：本服务器的 sshd 监听的是端口 %s，而不是 %s。'
 M_hub_port_keep='只有当运营商路由器把这个外部端口转发到本机 sshd（家中电脑在 NAT 之后）时才正确。VPS 上不是这样。保留吗？'
 M_hub_sshcfg='在本服务器上：ssh 路由器名（已写入 %s）'
+# 0.7: keys, two locks, router status
+M_key_new='正在创建 SSH 密钥：%s'
+M_key_already='%s：密钥登录已可用'
+M_key_pass='请输入路由器“%s”的 root 密码（仅一次，之后使用密钥）：'
+M_key_fail='%s：密钥未能写入（密码错误？）— 仍使用密码登录'
+M_key_done='%s：密钥已添加 — 以后无需密码'
+M_key_offline='%s：离线，跳过'
+M_key_ask='“%s”的密钥登录不可用（尚无密钥或密钥已丢失）。'
+M_key_ask_choice='  1) 写入密钥并登录 — 只需输入一次密码（回车）\n  2) 仅用密码登录\n选择：'
+M_key_use_pass='使用密码登录。'
+M_key_which='路由器名称（all — 全部）'
+M_key_which_pc='路由器名称（回车 — 全部）：'
+M_hub_key_item='  8) 免密码登录：把密钥写入路由器'
+M_st_head='GP  锁1 锁2 更新 延迟'
+M_st_nokey='无密钥：第 8 项或 gpx-hub key %s'
+M_st_nokey_pc='服务器上无密钥：在服务器运行 gpx-hub key %s'
+M_st_noanswer='gpx 无应答（旧版本？在路由器上：gpx update）'
+M_st_node='节点'
+M_st_ms='%s 毫秒'
+M_st_age='路由器状态：%s 分钟前（服务器每 5 分钟查询一次）'
+M_st_stale='警告：状态已过时 — 查询停止了？开启：sudo gpx-hub cron'
+M_st_never='尚未收集路由器状态：第 9 项（或等待 5 分钟）'
+M_st_none_pc='路由器状态：服务器未提供（在服务器上：gpx update 或重新安装 gpx-hub）'
+M_st_nowrite='无法写入 %s'
+M_st_cron_on='每 5 分钟查询路由器：已开启（cron，用户 %s）'
+M_st_cron_none='未找到 cron：请自行添加 — */5 * * * * %s poll'
+M_st_item='  9) 立即刷新路由器状态'
+M_st_polling='正在查询路由器...'
+M_lk_usage='用法：gpx protect lock1|lock2 on|off [分钟]'
+M_lk_now_on='锁 %s 已开启'
+M_lk_now_off='锁 %s 已关闭'
+M_lk_legacy2='锁 2 还写在 %s 中（旧的手动配置）— 关闭不会生效。请删除其中的 KS_FWD 行。'
+M_lk_stays='正在关闭锁 %s。锁 %s 仍在 — 客户端仍无法绕过隧道。'
+M_lk_last='锁 %s 是最后一把：没有它，GoodPass 掉线时客户端将以真实 IP 上网。'
+M_lk_back_in='锁 %s 将在 %s 分钟后自动恢复（即使与路由器的连接中断）。'
+M_lk_confirm='关闭锁 %s？'
+M_lk_is_on='锁 %s：开启'
+M_lk_is_off='锁 %s：关闭'
+M_lk_is_off_for='锁 %s：关闭，%s 分钟后自动恢复'
+M_lk_off_by_user='锁 %s 已手动关闭（开启：gpx protect lock2 on）'
+M_lk_only='仅锁 %s'
+M_lk_on='开'
+M_lk_off='关'
+M_lk_off_for='关，%s 分钟后恢复'
+M_lk_up='正常'
+M_lk_down='未连接'
+M_lk_row_t='   GoodPass 隧道 (mptun0)：         %s'
+M_lk_row_1='   锁 1 — 无 LAN → WAN 通路：       %s'
+M_lk_row_2='   锁 2 — KS_FWD，仅走隧道：        %s'
+M_lk_row_b='   DNS 经 GoodPass · IPv6 · UPnP：  %s'
+M_lk_m1='  1) 详细检查'
+M_lk_m2='  2) 锁 1：开启 / 关闭'
+M_lk_m3='  3) 锁 2：开启 / 关闭'
+M_lk_m4='  4) 全部开启'
+M_lk_m5='  5) 全部关闭'
+M_lk_ask_min='锁 %s 关闭多少分钟？回车 = 10，0 = 直到我手动开启：'
+M_pr_old='文件 %s 来自旧版 gpguard：规则相同，切换锁时会更新'
+M_hub_sshcfg_broken='未修改 ~/.ssh/config：%s 中有 gpx-hub 块的开头但没有结尾 — 请手动修复'

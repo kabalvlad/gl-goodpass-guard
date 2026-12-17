@@ -51,7 +51,7 @@ Después basta con ejecutar `gpx`. El tipo se cambia desde el menú o con `gpx d
 
 | Opción | Qué hace |
 |---|---|
-| 1. Protección | Candado 1: sin salida directa lan→wan. Candado 2 (`KS_FWD`): «solo por el túnel», funciona aunque se abra el candado 1. Candado DNS, IPv6 y UPnP desactivados. Comprobación, prueba en vivo con un «cliente virtual», tráfico por dispositivo (túnel / directo) |
+| 1. Protección | Candado 1: sin salida directa lan→wan. Candado 2 (`KS_FWD`): «solo por el túnel», funciona aunque se abra el candado 1. Candado DNS, IPv6 y UPnP desactivados. Los candados se activan y desactivan **por separado** — desactive uno N minutos para probar el otro y vuelve solo. Comprobación, prueba en vivo con un «cliente virtual», tráfico por dispositivo (túnel / directo) |
 | 2. Actualizaciones | El router no busca ni descarga actualizaciones si tú no lo pides. GoodCloud sigue funcionando |
 | 3. Rol | Convertir un MT3000 en nodo GoodPass (el firmware 4.11.1 no lo permite) o en cliente, con reversión |
 | 4. Acceso SSH | Túnel permanente al servidor intermedio. Conectar requiere copiar y pegar dos veces |
@@ -61,9 +61,9 @@ Después basta con ejecutar `gpx`. El tipo se cambia desde el menú o con `gpx d
 La pantalla principal lista los routers conectados mediante túneles gpx (en línea / desconectado). Opciones: conectar a un router, tabla detallada, comprobación de conexión, enviar tu clave a un router (acceso sin contraseña), configurar el servidor intermedio, añadir un router, dar nombre a un túnel sin nombre, actualizar `~/.ssh/config`, otros hosts de `~/.ssh/config`.
 
 ```
-#   ROUTER           CONEXIÓN       PROTECCIÓN    ACTUALIZ.    ROL       FIRMWARE
-1   tbilisi          ✓ en línea     ✓ activada    ✓ bloqueadas cliente   4.11.1
-2   minsk            ✗ desconectado -
+#   ROUTER           CONEXIÓN   GP  C1  C2  ACT  PING     ROL      FIRMWARE
+1   tbilisi          ✓ online   ✓   ✓   ✗   ✓    41 ms    cliente  4.11.1
+2   minsk            ✗ offline  -
 ```
 
 ---
@@ -100,15 +100,40 @@ Un router conectado a mano antes de gpx aparece como `port-2223`; la opción 7 l
 
 ---
 
+## Acceso sin contraseña y estado de los routers
+
+**La clave se pone una vez.** En el servidor `gpx-hub` → 8 (o `gpx-hub key all`), en el ordenador `gpx` → 4 (o `gpx key`).
+El programa crea la clave si no existe y pide la contraseña root de cada router una sola vez; los routers donde la clave ya funciona se omiten.
+La clave está donde la busca `ssh`: `~/.ssh/id_ed25519` del usuario que ejecuta el programa (con `sudo gpx-hub` — su usuario, no root).
+Por eso `ssh NOMBRE` funciona también sin gpx. El acceso con contraseña al router se mantiene. Si la clave se pierde, al conectar el programa ofrece ponerla de nuevo o entrar con contraseña.
+
+**Estado de los routers.** El servidor (VPS o «este PC») consulta los routers cada 5 minutos (cron, `/etc/cron.d/gpx-hub`) y lo muestra en la lista:
+
+```
+#   NOMBRE            PUERTO CONEXIÓN   GP  C1  C2  ACT  PING
+1   tbcl              2223   ✓ online   ✓   ✓   ✓   ✓    38 ms
+2   lecmin            2224   ✓ online   ✓   ✓   ✗   ✓    52 ms
+3   dmitri            2225   ✓ online   sin clave: opción 8 o gpx-hub key dmitri
+estado de routers: hace 3 min (el servidor consulta cada 5 min)
+```
+
+GP — túnel GoodPass, C1/C2 — candados, ACT — actualizaciones bloqueadas, PING — del router al servidor. La opción 9 consulta al momento. El ordenador toma el mismo estado del servidor y no ejecuta nada en segundo plano.
+
+**Actualizar.** `gpx update` en cada dispositivo (router, servidor, ordenador). Los túneles, las claves y las reglas del firewall no se tocan. Un router con un gpx antiguo sigue en la lista: sus candados siguen el estado general de la protección y GP muestra un guion.
+
+---
+
 ## Comandos sin menú
 
 ```text
 gpx | gpx device [router|pc|server] | help | version | update [versión]
-Ordenador: gpx routers [--full] | connect NOMBRE | net-check
+Ordenador: gpx routers [--full] | connect NOMBRE | net-check | key [NOMBRE|all]
 Router:    gpx status | check | summary | protect on|off|status | test up|run|down|clients
+           gpx protect lock1|lock2 on|off [min]   (off 10 = desactivar 10 minutos)
            gpx noupdate on|off|status | role status|node|client|restore
            gpx link request NOMBRE SERVIDOR[:PUERTO] | answer 'GPX-OK ...' | on | off | status
 Servidor:  gpx-hub list | add 'GPX-JOIN ...' | ssh NOMBRE | remove NOMBRE | import NOMBRE PUERTO | init
+           gpx-hub key NOMBRE|all | poll | cron
 ```
 
 Opciones antes del comando: `-n` muestra qué se haría sin cambiar nada; `-y` omite las preguntas.
@@ -116,7 +141,7 @@ Todo lo que cambia la protección, el rol o el acceso primero indica qué va a c
 
 ## Seguridad
 
-- El instalador descarga el código de GitHub por HTTPS y lo ejecuta. No hay firma. Fija una etiqueta para tener la misma versión en todas partes: `sh -c "$(curl -fsSL .../install.sh)" - v0.6.5`.
+- El instalador descarga el código de GitHub por HTTPS y lo ejecuta. No hay firma. Fija una etiqueta para tener la misma versión en todas partes: `sh -c "$(curl -fsSL .../install.sh)" - v0.7.0`.
 - En el servidor cada router tiene su propia clave y su propio puerto (`restrict,port-forwarding,permitlisten="PUERTO"`), así que no puede ocupar el puerto de otro. `rtunnel` no tiene shell ni contraseña.
 - El router acepta la clave del servidor en la primera conexión, igual que `ssh`. Conéctate la primera vez cuando estés seguro de que la dirección es tu servidor.
 - La clave del router `/etc/gpguard/id_dropbear` acaba en las copias de seguridad de su configuración. Si una copia se filtra: `gpx-hub remove NOMBRE` y vuelve a conectar el router.

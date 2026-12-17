@@ -4,7 +4,7 @@
 # Install (one line, as a sudo user):
 #   sudo sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub)" gpx-hub install
 
-HUB_VERSION="0.6.5"
+HUB_VERSION="0.7.0"
 HUB_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub"
 HUB_LANG_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/lang"
 HUB_LANG_INST=${HUB_LANG_INST:-/usr/local/share/gpx-hub/lang}
@@ -15,6 +15,9 @@ HUB_SSHD_MAIN=${HUB_SSHD_MAIN:-/etc/ssh/sshd_config}
 HUB_SSHD_D=${HUB_SSHD_D:-/etc/ssh/sshd_config.d}
 HUB_CONF="$HUB_DIR/hub.conf"
 HUB_NODES="$HUB_DIR/nodes" # name<TAB>port<TAB>added
+HUB_STATE=${HUB_STATE:-/var/lib/gpx-hub/status} # name<TAB>time<TAB>ssh ms<TAB>gpx summary | nokey | noanswer
+HUB_CRON=${HUB_CRON:-/etc/cron.d/gpx-hub}
+HUB_FRESH=900 # status older than this (s) is shown as stale
 HUB_USER=rtunnel
 HUB_HOST=""
 HUB_SSH_PORT=22
@@ -272,32 +275,230 @@ hub_unnamed_ports() {
 		done
 }
 
+# pad TEXT WIDTH: left-align by terminal columns (Cyrillic/✓ = 1 column, CJK = 2)
+pad() {
+	printf '%s' "$1" | LC_ALL=C awk -v w="$2" '{ t = $0; gsub(/[\200-\277]/, "", t); u = $0
+		n = w - length(t) - gsub(/[\343-\351\357]/, "", u); if (n < 1) n = 1
+		s = $0; for (i = 0; i < n; i++) s = s " "; printf "%s", s }'
+}
+
+sum_get() { printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -1; }
+mark() { case "$1" in on | up) printf '✓' ;; off | down) printf '✗' ;; partial) printf '!' ;; *) printf '%s' "${1:--}" ;; esac; }
+
+# GP L1 L2 UPD PING cells for one line of the status file (gpx summary or nokey/noanswer)
+status_cells() { # SUMMARY NAME
+	case "$1" in
+	nokey) t st_nokey "$2"; return ;;
+	noanswer) t st_noanswer; return ;;
+	"") printf '%s' '-'; return ;;
+	esac
+	_pr=$(sum_get protect "$1") _l1=$(sum_get lock1 "$1") _l2=$(sum_get lock2 "$1")
+	# gpx before 0.7 sends only protect=on|off|partial
+	[ -n "$_l1" ] || { _l1=$_pr; _l2=$_pr; }
+	if [ "$_pr" = node ]; then _l1=$(t st_node) _l2=""; fi
+	_pg=$(sum_get ping "$1")
+	case "$_pg" in "" | -) _pg=- ;; *) _pg=$(t st_ms "$_pg") ;; esac
+	printf '%s%s%s%s%s' "$(pad "$(mark "$(sum_get gp "$1")")" 4)" "$(pad "$(mark "$_l1")" 4)" \
+		"$(pad "$(mark "$_l2")" 4)" "$(pad "$(mark "$(sum_get noupdate "$1")")" 5)" "$_pg"
+}
+
+node_status() { awk -F"$T" -v n="$1" '$1 == n {print $4}' "$HUB_STATE" 2>/dev/null | tail -1; }
+
 hub_list() {
 	[ "$1" = --raw ] && { hub_list_raw; return; }
-	printf '%-3s %-20s %-6s %-9s %s\n' "#" "$(t hub_25)" "$(t hub_26)" "$(t hub_27)" "$(t hub_28)"
+	say "$(pad "#" 4)$(pad "$(t hub_25)" 18)$(pad "$(t hub_26)" 7)$(pad "$(t hub_27)" 11)$(t st_head)"
 	_i=0
 	while IFS="$T" read -r _n _p _d; do
 		[ -n "$_n" ] || continue
 		_i=$((_i + 1))
-		if port_online "$_p"; then _s="✓ online"; else _s="✗ offline"; fi
-		printf '%-3s %-20s %-6s %-9s %s\n' "$_i" "$_n" "$_p" "$_s" "$_d"
+		if port_online "$_p"; then
+			say "$(pad "$_i" 4)$(pad "$_n" 18)$(pad "$_p" 7)$(pad "✓ online" 11)$(status_cells "$(node_status "$_n")" "$_n")"
+		else
+			say "$(pad "$_i" 4)$(pad "$_n" 18)$(pad "$_p" 7)✗ offline"
+		fi
 	done <"$HUB_NODES" 2>/dev/null
 	for _p in $(hub_unnamed_ports); do
 		_i=$((_i + 1))
-		printf '%-3s %-20s %-6s %-9s %s\n' "$_i" "port-$_p" "$_p" "✓ online" "$(t hub_29 "$_p")"
+		say "$(pad "$_i" 4)$(pad "port-$_p" 18)$(pad "$_p" 7)$(pad "✓ online" 11)$(t hub_29 "$_p")"
 	done
 	[ "$_i" -gt 0 ] || say "$(t hub_30)"
 	_u=$(grep -c -v ' gpx:[a-z0-9-]*$' "$HUB_KEYS" 2>/dev/null)
 	[ "${_u:-0}" -gt 0 ] && say "$(t hub_31 "$_u")"
+	[ "$_i" -gt 0 ] && hub_status_age
 	return 0
 }
 
-hub_ssh() {
+hub_status_age() {
+	_ts=$(awk -F"$T" '$2 > m {m = $2} END {print m + 0}' "$HUB_STATE" 2>/dev/null)
+	if [ "${_ts:-0}" -gt 0 ]; then
+		_age=$((($(date +%s) - _ts) / 60))
+		say "$(t st_age "$_age")"
+		[ "$(($(date +%s) - _ts))" -le "$HUB_FRESH" ] || say "$(t st_stale)"
+	else
+		say "$(t st_never)"
+	fi
+}
+
+ms_now() {
+	_x=$(date +%s%N 2>/dev/null)
+	case "$_x" in "" | *N) echo $(($(date +%s) * 1000)) ;; *) echo $((_x / 1000000)) ;; esac
+}
+
+# Ask every online router for its state (gpx summary) and keep it in $HUB_STATE.
+# cron runs this every 5 minutes as the admin (whose key the routers accept).
+hub_poll() {
+	load_conf
+	case "$HUB_HOST" in "" | *[!A-Za-z0-9.-]*) die "$(t hub_5)" ;; esac
+	[ -r "$HUB_NODES" ] || return 0
+	mkdir -p "$(dirname "$HUB_STATE")" 2>/dev/null
+	# one poll at a time: a hanging router must not pile up cron runs
+	_lock="$HUB_STATE.lock"
+	if ! mkdir "$_lock" 2>/dev/null; then
+		# a lock older than 10 minutes is left from a killed run
+		[ -n "$(find "$_lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || return 0
+		rmdir "$_lock" 2>/dev/null; mkdir "$_lock" 2>/dev/null || return 0
+	fi
+	_tmp="$HUB_STATE.tmp.$$"
+	: >"$_tmp" || { rmdir "$_lock"; die "$(t st_nowrite "$HUB_STATE")"; }
+	HUB_TIMEOUT=""
+	command -v timeout >/dev/null 2>&1 && HUB_TIMEOUT="timeout 40"
+	while IFS="$T" read -r _n _p _d; do
+		[ -n "$_n" ] && port_online "$_p" || continue
+		_t0=$(ms_now)
+		_sum=$(node_ssh_cmd "$_n" "$_p" "gpx summary --ping $HUB_HOST" </dev/null 2>/dev/null |
+			tr -d '\r' | grep '^model=' | tail -1)
+		_ms=$(($(ms_now) - _t0))
+		if [ -z "$_sum" ]; then
+			if node_key_ok "$_n" "$_p"; then _sum=noanswer; else _sum=nokey; fi
+		fi
+		printf '%s\t%s\t%s\t%s\n' "$_n" "$(date +%s)" "$_ms" "$_sum" >>"$_tmp"
+	done <"$HUB_NODES"
+	mv "$_tmp" "$HUB_STATE"
+	rmdir "$_lock" 2>/dev/null
+	return 0
+}
+
+# name<TAB>age minutes<TAB>ssh ms<TAB>summary — for gpx on the user PC
+hub_status_raw() {
+	_now=$(date +%s)
+	awk -F"$T" -v OFS="$T" -v now="$_now" 'NF >= 4 {print $1, int((now - $2) / 60), $3, $4}' "$HUB_STATE" 2>/dev/null
+	return 0
+}
+
+hub_poll_install() {
+	need_root
+	_au=$(hub_admin)
+	# plain root (no sudo): keep the user the cron line already had (the routers know that key)
+	if [ -z "$SUDO_USER" ] && [ -f "$HUB_CRON" ]; then
+		_old=$(awk '$1 ~ /^\*\/5$/ {print $6; exit}' "$HUB_CRON")
+		[ -n "$_old" ] && _au=$_old
+	fi
+	mkdir -p "$(dirname "$HUB_STATE")" && chown "$_au" "$(dirname "$HUB_STATE")" 2>/dev/null
+	if [ -d "$(dirname "$HUB_CRON")" ]; then
+		{
+			say "# gpx-hub: router status every 5 minutes, as $_au (the routers accept that user's key)"
+			say "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+			say "*/5 * * * * $_au $HUB_BIN poll >/dev/null 2>&1"
+		} >"$HUB_CRON"
+		chmod 644 "$HUB_CRON"
+		say "$(t st_cron_on "$_au")"
+	else
+		say "$(t st_cron_none "$HUB_BIN")"
+	fi
+}
+
+# ---- SSH to routers, as the admin (the sudo user): the same key and known_hosts
+# as a plain "ssh NAME" typed on this server without gpx-hub ----
+hub_admin() {
+	if [ "${HUB_UID:-$(id -u)}" = 0 ] && [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != root ]; then
+		echo "$SUDO_USER"
+	else
+		id -un
+	fi
+}
+as_admin() {
+	_au=$(hub_admin)
+	if [ "$_au" != "$(id -un)" ]; then sudo -u "$_au" -H "$@"; else "$@"; fi
+}
+hub_admin_key() { # ~/.ssh/id_ed25519 of the admin: ssh uses it with no extra settings
+	[ -n "$HUB_ADMIN_KEY" ] && { echo "$HUB_ADMIN_KEY"; return; }
+	_h=$(getent passwd "$(hub_admin)" 2>/dev/null | cut -d: -f6)
+	echo "${_h:-$HOME}/.ssh/id_ed25519"
+}
+
+# Router side of "put my key": read the key from stdin, add it once.
+# dropbear (GL.iNet / OpenWrt) reads /etc/dropbear/authorized_keys, OpenSSH ~/.ssh/authorized_keys.
+HUB_KEY_REMOTE='umask 077; read -r k; case "$k" in ssh-*|ecdsa-*) ;; *) exit 3 ;; esac
+if [ -d /etc/dropbear ]; then f=/etc/dropbear/authorized_keys; else mkdir -p ~/.ssh; f=~/.ssh/authorized_keys; fi
+touch "$f"; grep -qxF "$k" "$f" || printf "%s\n" "$k" >>"$f"; chmod 600 "$f"'
+
+node_ssh() { # NAME PORT [ssh options...] -- [command]
+	_nn=$1 _np=$2
+	shift 2
+	as_admin ssh -o "HostKeyAlias=gpx-$_nn" -o StrictHostKeyChecking=accept-new -p "$_np" "$@"
+}
+# batch run of one command on a router; HUB_TIMEOUT="timeout 40" caps the whole session
+node_ssh_cmd() { # NAME PORT COMMAND
+	# shellcheck disable=SC2086 # HUB_TIMEOUT is empty or "timeout N"
+	as_admin $HUB_TIMEOUT ssh -o "HostKeyAlias=gpx-$1" -o StrictHostKeyChecking=accept-new -p "$2" \
+		-o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 "$3"
+}
+node_key_ok() { node_ssh "$1" "$2" -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 true </dev/null >/dev/null 2>&1; }
+
+node_online_port() { # NAME -> port, or die
 	valid_name "$1" || die "$(t hub_32)"
 	_p=$(node_port "$1")
 	[ -n "$_p" ] || die "$(t hub_33 "$1")"
 	port_online "$_p" || die "$(t hub_34 "$1")"
-	exec ssh -o "HostKeyAlias=gpx-$1" -p "$_p" "${2:-root}@127.0.0.1"
+	echo "$_p"
+}
+
+hub_key_ensure() {
+	_k=$(hub_admin_key)
+	[ -f "$_k.pub" ] && return 0
+	say "$(t key_new "$_k")"
+	as_admin mkdir -p "$(dirname "$_k")"
+	as_admin ssh-keygen -q -t ed25519 -N "" -f "$_k" || die "ssh-keygen"
+}
+
+# Put the admin key on one router: asks the router root password once.
+hub_key_one() { # NAME
+	_p=$(node_online_port "$1") || return 1
+	if node_key_ok "$1" "$_p"; then
+		say "$(t key_already "$1")"
+		return 0
+	fi
+	hub_key_ensure
+	say "$(t key_pass "$1")"
+	node_ssh "$1" "$_p" root@127.0.0.1 "$HUB_KEY_REMOTE" <"$(hub_admin_key).pub" || { say "$(t key_fail "$1")"; return 1; }
+	if node_key_ok "$1" "$_p"; then say "$(t key_done "$1")"; else say "$(t key_fail "$1")"; return 1; fi
+}
+
+hub_key() { # NAME | all (empty = all)
+	if [ -n "$1" ] && [ "$1" != all ]; then hub_key_one "$1"; return; fi
+	_rc=0
+	for _n in $(cut -f1 "$HUB_NODES" 2>/dev/null); do
+		say "== $_n =="
+		if port_online "$(node_port "$_n")"; then
+			(hub_key_one "$_n") || _rc=1
+		else
+			say "$(t key_offline "$_n")"
+		fi
+	done
+	return $_rc
+}
+
+# Connect; when the key does not work (not set yet or lost), offer to put it or to use the password.
+hub_ssh() { # NAME [user]
+	_p=$(node_online_port "$1") || exit 1
+	_u=${2:-root}
+	if [ "$_u" = root ] && [ -t 0 ] && ! node_key_ok "$1" "$_p"; then
+		say "$(t key_ask "$1")"
+		printf '%s' "$(t key_ask_choice)"
+		read -r _c || _c=""
+		case "$_c" in 2) ;; *) hub_key_one "$1" || say "$(t key_use_pass)" ;; esac
+	fi
+	node_ssh "$1" "$_p" "$_u@127.0.0.1"
 }
 
 # The admin who runs "sudo gpx-hub" gets "ssh NAME" / "ssh gpx-NAME" on this server.
@@ -307,6 +508,12 @@ hub_user_sshconfig() {
 	[ -n "$_home" ] || _home=$HOME
 	_cf=${HUB_USER_SSH_CONFIG:-$_home/.ssh/config}
 	mkdir -p "$(dirname "$_cf")" && touch "$_cf" || return 0
+	# a begin mark without its end: do not guess where the block stops
+	if grep -q '^# >>> gpx-hub >>>' "$_cf" && ! grep -q '^# <<< gpx-hub <<<' "$_cf"; then
+		say "$(t hub_sshcfg_broken "$_cf")"
+		return 0
+	fi
+	[ -f "$_cf.gpx-hub.bak" ] || cp -p "$_cf" "$_cf.gpx-hub.bak" 2>/dev/null
 	_taken=" $(awk 'index($0, "# >>> gpx-hub >>>") == 1 {skip = 1} !skip && tolower($1) == "host" {for (i = 2; i <= NF; i++) print $i}
 		/^# <<< gpx-hub <<</ {skip = 0}' "$_cf" | tr '\n' ' ') "
 	awk '/^# >>> gpx-hub >>>/{skip=1} !skip{print} /^# <<< gpx-hub <<</{skip=0}' "$_cf" >"$_cf.tmp"
@@ -320,7 +527,9 @@ hub_user_sshconfig() {
 		done <"$HUB_NODES" 2>/dev/null
 		say "# <<< gpx-hub <<<"
 	} >>"$_cf.tmp"
-	mv "$_cf.tmp" "$_cf"
+	# write into the file (not mv): a symlinked ~/.ssh/config (dotfiles) stays a symlink
+	cat "$_cf.tmp" >"$_cf"
+	rm -f "$_cf.tmp"
 	chmod 600 "$_cf"
 	[ "$(id -u)" = 0 ] && [ -n "$SUDO_USER" ] && chown "$SUDO_USER" "$_cf" "$(dirname "$_cf")" 2>/dev/null
 	say "$(t hub_sshcfg "$_cf")"
@@ -374,6 +583,8 @@ hub_install() {
 	hub_install_lang
 	say "$(t hub_37 "$HUB_BIN")"
 	[ -f "$HUB_CONF" ] || hub_init
+	# an update keeps routers, tunnels and ~/.ssh/config as they are
+	hub_poll_install
 	say "$(t hub_38)"
 }
 
@@ -392,6 +603,8 @@ hub_menu() {
 		say "$(t hub_44)"
 		say "$(t hub_45)"
 		say "$(t lang_item 7)"
+		say "$(t hub_key_item)"
+		say "$(t st_item)"
 		say "$(t mn_24)"
 		printf "$M_hub_46"
 		read -r _c || _c=q
@@ -403,6 +616,8 @@ hub_menu() {
 		5) ask "$(t hub_50)" ""; _nm=$_a; ask "$(t hub_51)" ""; (hub_import "$_nm" "$_a") ;;
 		6) (hub_init) ;;
 		7) _nl=$(hub_lang_ask) && hub_lang_set "$_nl" ;;
+		8) ask "$(t key_which)" "all"; (hub_key "$_a") ;;
+		9) say "$(t st_polling)"; (hub_poll) ;;
 		h | H | '?') usage ;;
 		q | Q | 0) break ;;
 		esac
@@ -438,6 +653,10 @@ main() {
 	remove) hub_remove "$1" ;;
 	import) hub_import "$1" "$2" ;;
 	show) hub_show "$1" ;;
+	key) hub_key "$1" ;;
+	poll) hub_poll ;;
+	status) hub_status_raw ;;
+	cron) hub_poll_install ;;
 	lang) if [ -n "$1" ]; then hub_lang_set "$1"; else say "$(t lang_now "$(hub_lang_pick)")"; fi ;;
 	sshconfig) if [ "$1" = local ]; then hub_user_sshconfig; else hub_sshconfig; fi ;;
 	version) say "gpx-hub $HUB_VERSION" ;;

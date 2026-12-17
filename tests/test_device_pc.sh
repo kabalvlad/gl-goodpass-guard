@@ -61,7 +61,7 @@ test_pc_connect_self_mode_uses_local_port() {
 	pc_mode_self
 	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
 	gpg connect tbilisi
-	grep -q "^ssh -o HostKeyAlias=gpx-tbilisi -p 2223 root@127.0.0.1" "$MOCK_LOG" || fail "wrong ssh: $(grep ^ssh "$MOCK_LOG")"
+	grep -q "^ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 root@127.0.0.1" "$MOCK_LOG" || fail "wrong ssh: $(grep ^ssh "$MOCK_LOG")"
 }
 
 test_pc_connect_vps_mode_uses_jump() {
@@ -70,7 +70,7 @@ test_pc_connect_vps_mode_uses_jump() {
 	printf 'HUB_MODE=vps\nHUB_HOST=vps.example.org\nHUB_SSH_PORT=22\nHUB_ADMIN=me\n' >"$HOME/.config/gpx/pc.conf"
 	printf 'tbilisi\t2223\tonline\n' >"$MOCK_OUT/$(mock_key ssh -o ConnectTimeout=10 -p 22 me@vps.example.org gpx-hub list --raw)"
 	gpg connect tbilisi
-	grep -q "^ssh -J me@vps.example.org:22 -o HostKeyAlias=gpx-tbilisi -p 2223 root@127.0.0.1" "$MOCK_LOG" || fail "no jump: $(grep ^ssh "$MOCK_LOG")"
+	grep -q "^ssh -J me@vps.example.org:22 -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 root@127.0.0.1" "$MOCK_LOG" || fail "no jump: $(grep ^ssh "$MOCK_LOG")"
 }
 
 test_pc_connect_direct_host() {
@@ -124,12 +124,11 @@ test_pc_table_shows_router_states() {
 	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
 	hub add "GPX-JOIN v1 minsk ssh-ed25519 ${KB2}X" >/dev/null
 	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
-	echo 'model=mt3000 fw=4.11.1 role=secondary protect=on noupdate=on' \
-		>"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -p 2223 -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 gpx summary)"
+	echo 'model=mt3000 fw=4.11.1 role=secondary protect=on noupdate=on gp=up lock1=on lock2=off ping=42' \
+		>"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 gpx summary --ping hub.example.org)"
 	out=$(gpg routers --full)
 	assert_contains "$out" "tbilisi"
-	assert_contains "$out" "✓ включена"
-	assert_contains "$out" "✓ запрет"
+	assert_contains "$out" "✓   ✓   ✗   ✓    42 мс"
 	assert_contains "$out" "клиент"
 	assert_contains "$out" "4.11.1"
 	assert_contains "$out" "minsk"
@@ -164,14 +163,16 @@ test_pc_remote_command_goes_after_host() {
 	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
 	gpg net-check >/dev/null
 	echo 'ssh-ed25519 AAAApc me@pc' >"$HOME/.ssh/id_ed25519.pub"
-	printf '4\n1\n\nq\n' | gpg >/dev/null 2>&1
+	echo 1 >"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 true).rc"
+	printf '4\ntbilisi\n\nq\n' | gpg >/dev/null 2>&1
 	grep '^ssh ' "$MOCK_LOG" | grep -v 'list --raw' | while read -r line; do
 		case "$line" in
 		*"root@127.0.0.1 true" | *"root@127.0.0.1 umask 077;"*) ;;
+		"ssh -o HostKeyAlias"*) ;; # the router side script is several lines: only its first is one log line
 		*) fail "command not after host: $line" ;;
 		esac
 	done
-	grep -q "root@127.0.0.1 umask 077;.*AAAApc" "$MOCK_LOG" || fail "key not sent"
+	grep -q "root@127.0.0.1 umask 077; read -r k" "$MOCK_LOG" || fail "key not sent"
 }
 
 # both hubs: this PC (real gpx-hub in the sandbox) + a VPS (ssh mocked)
@@ -205,10 +206,10 @@ test_pc_both_uses_the_online_path() {
 	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
 	printf 'tbilisi\t2301\tonline\n' | vps_says gpx-hub list --raw
 	echo 'model=mt3000 fw=4.11.1 role=secondary protect=on noupdate=on' \
-		>"$MOCK_OUT/$(mock_key ssh -J me@vps.example.org:22 -o HostKeyAlias=gpx-tbilisi -p 2301 -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 gpx summary)"
+		>"$MOCK_OUT/$(mock_key ssh -J me@vps.example.org:22 -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2301 -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 gpx summary --ping vps.example.org)"
 	out=$(gpg routers --full)
 	assert_contains "$out" "✓ VPS"
-	assert_contains "$out" "✓ включена"
+	assert_contains "$out" "-   ✓   ✓   ✓    -" "old router gpx: locks taken from protect="
 }
 
 test_pc_both_add_router_gives_one_line_for_two_hubs() {
@@ -277,4 +278,16 @@ test_pc_ssh_config_plain_name_unless_taken() {
 	# rerun: the plain name stays (its own earlier block does not count as taken)
 	printf '8\n\nq\n' | gpg >/dev/null
 	assert_contains "$(cat "$HOME/.ssh/config")" "Host gpx-tbilisi tbilisi"
+}
+
+test_pc_main_screen_shows_hub_status() {
+	pc_mode_self
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
+	mkdir -p "$(dirname "$HUB_STATE")"
+	printf 'tbilisi\t%s\t900\tmodel=mt3000 role=secondary protect=on noupdate=off gp=down lock1=on lock2=on ping=-\n' "$(date +%s)" >"$HUB_STATE"
+	out=$(printf 'q\n' | gpg)
+	assert_contains "$out" "GP  З1  З2  ОБН  ПИНГ"
+	assert_contains "$out" "✓ online   ✗   ✓   ✓   ✗    -"
+	assert_contains "$out" "0 мин назад"
 }
