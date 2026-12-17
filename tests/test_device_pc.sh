@@ -125,7 +125,7 @@ test_pc_table_shows_router_states() {
 	hub add "GPX-JOIN v1 minsk ssh-ed25519 ${KB2}X" >/dev/null
 	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
 	echo 'model=mt3000 fw=4.11.1 role=secondary protect=on noupdate=on gp=up lock1=on lock2=off ping=42' \
-		>"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 gpx summary --ping hub.example.org)"
+		>"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 gpx summary --ping hub.example.org)"
 	out=$(gpg routers --full)
 	assert_contains "$out" "tbilisi"
 	assert_contains "$out" "✓   ✓   ✗   ✓    42 мс"
@@ -163,16 +163,16 @@ test_pc_remote_command_goes_after_host() {
 	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
 	gpg net-check >/dev/null
 	echo 'ssh-ed25519 AAAApc me@pc' >"$HOME/.ssh/id_ed25519.pub"
-	echo 1 >"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 true).rc"
+	echo 1 >"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 true).rc"
 	printf '4\ntbilisi\n\nq\n' | gpg >/dev/null 2>&1
 	grep '^ssh ' "$MOCK_LOG" | grep -v 'list --raw' | while read -r line; do
 		case "$line" in
-		*"root@127.0.0.1 true" | *"root@127.0.0.1 umask 077;"*) ;;
+		*"root@127.0.0.1 true" | *"root@127.0.0.1 umask 077"*) ;;
 		"ssh -o HostKeyAlias"*) ;; # the router side script is several lines: only its first is one log line
 		*) fail "command not after host: $line" ;;
 		esac
 	done
-	grep -q "root@127.0.0.1 umask 077; read -r k" "$MOCK_LOG" || fail "key not sent"
+	grep -q "root@127.0.0.1 umask 077$" "$MOCK_LOG" || fail "key not sent"
 }
 
 # both hubs: this PC (real gpx-hub in the sandbox) + a VPS (ssh mocked)
@@ -206,7 +206,7 @@ test_pc_both_uses_the_online_path() {
 	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
 	printf 'tbilisi\t2301\tonline\n' | vps_says gpx-hub list --raw
 	echo 'model=mt3000 fw=4.11.1 role=secondary protect=on noupdate=on' \
-		>"$MOCK_OUT/$(mock_key ssh -J me@vps.example.org:22 -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2301 -o BatchMode=yes -o ConnectTimeout=8 root@127.0.0.1 gpx summary --ping vps.example.org)"
+		>"$MOCK_OUT/$(mock_key ssh -J me@vps.example.org:22 -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2301 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 gpx summary --ping vps.example.org)"
 	out=$(gpg routers --full)
 	assert_contains "$out" "✓ VPS"
 	assert_contains "$out" "-   ✓   ✓   ✓    -" "old router gpx: locks taken from protect="
@@ -290,4 +290,38 @@ test_pc_main_screen_shows_hub_status() {
 	assert_contains "$out" "GP  З1  З2  ОБН  ПИНГ"
 	assert_contains "$out" "✓ online   ✗   ✓   ✓   ✗    -"
 	assert_contains "$out" "0 мин назад"
+}
+
+test_pc_update_routers_through_the_hub() {
+	pc_mode_self
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
+	r=$(sed -n "/^PC_UPD_REMOTE='/,/'\$/p" "$REPO/lib/pc.sh" | sed "1s/^PC_UPD_REMOTE='//; \$s/'\$//")
+	v=$(sed -n 's/^GPG_VERSION="\(.*\)"/\1/p' "$REPO/lib/common.sh")
+	echo 'GPXV 0.7.0 -> 0.7.1' >"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 "REF=v$v; $r")"
+	out=$(gpg update-routers </dev/null)
+	assert_contains "$out" "tbilisi: ✓ 0.7.0 -> 0.7.1"
+	assert_contains "$out" "Обновлено: 1 из 1."
+}
+
+test_pc_sync_shares_keys_and_writes_ssh_config() {
+	pc_mode_self
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
+	echo 'ssh-ed25519 AAAApc me@pc' >"$HOME/.ssh/id_ed25519.pub"
+	r=$(sed -n "/^PC_KEY_REMOTE='/,/'\$/p" "$REPO/lib/pc.sh" | sed "1s/^PC_KEY_REMOTE='//; \$s/'\$//")
+	echo 'GPXK 0' >"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 "$r")"
+	out=$(gpg -y sync </dev/null)
+	assert_contains "$(cat "$HUB_TRUST")" "AAAApc"
+	assert_contains "$out" "tbilisi: ✓ добавлено ключей: 0"
+	grep -q "Host gpx-tbilisi" "$HOME/.ssh/config" || fail "ssh config not written"
+}
+
+test_pc_sync_asks_before_spreading_keys() {
+	pc_mode_self
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	echo 'ssh-ed25519 AAAApc me@pc' >"$HOME/.ssh/id_ed25519.pub"
+	out=$(printf 'n\n' | gpg sync 2>&1)
+	assert_contains "$out" "получат вход root"
+	[ ! -s "$HUB_TRUST" ] || fail "key added although the user said no"
 }

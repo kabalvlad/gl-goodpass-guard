@@ -187,7 +187,7 @@ test_hub_key_creates_and_sends_admin_key() {
 	echo 'ssh-ed25519 AAAAadmin admin@vps' >"$HUB_ADMIN_KEY.pub"
 	out=$(hub key all)
 	assert_contains "$out" "Введите пароль root роутера «tbilisi»"
-	grep -q "^ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 root@127.0.0.1 umask 077; read -r k" "$MOCK_LOG" || fail "key not sent: $(grep ^ssh "$MOCK_LOG")"
+	grep -q "^ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 root@127.0.0.1 umask 077$" "$MOCK_LOG" || fail "key not sent: $(grep ^ssh "$MOCK_LOG")"
 }
 
 test_hub_key_makes_a_key_when_none() {
@@ -282,4 +282,100 @@ test_hub_update_does_not_touch_ssh_config() {
 	before=$(cat "$HUB_USER_SSH_CONFIG")
 	hub install >/dev/null
 	assert_eq "$(cat "$HUB_USER_SSH_CONFIG")" "$before"
+}
+
+upd_key() { # ssh args of the update call for tbilisi on 2223
+	r=$(sed -n "/^HUB_UPD_REMOTE='/,/'\$/p" "$REPO/hub/gpx-hub" | sed "1s/^HUB_UPD_REMOTE='//; \$s/'\$//")
+	mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 "REF=v$(sed -n 's/^HUB_VERSION="\(.*\)"/\1/p' "$REPO/hub/gpx-hub"); $r"
+}
+
+test_hub_update_routers_runs_gpx_update_and_reports_versions() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub add "GPX-JOIN v1 minsk ssh-ed25519 ${KB}X" >/dev/null
+	hub_online
+	echo 'GPXV 0.6.5 -> 0.7.1' >"$MOCK_OUT/$(upd_key)"
+	out=$(hub update-routers all </dev/null)
+	assert_contains "$out" "tbilisi: ✓ 0.6.5 -> 0.7.1"
+	assert_contains "$out" "minsk: offline, пропускаю"
+	assert_contains "$out" "Обновлено: 1 из 2."
+	grep -q "REF=v0.7.1; v1=.*gpx update \"\$REF\"" "$MOCK_LOG" || fail "gpx update not run"
+	grep -q "gpx summary" "$MOCK_LOG" || fail "status not refreshed after the update"
+}
+
+test_hub_update_routers_reports_failure_and_missing_key() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub_online
+	printf 'GPXV 0.6.5 -> 0.6.5\nERROR download failed\n' >"$MOCK_OUT/$(upd_key)"
+	echo 1 >"$MOCK_OUT/$(upd_key).rc"
+	out=$(hub update-routers tbilisi </dev/null)
+	assert_contains "$out" "tbilisi: ✗ обновление не удалось:"
+	assert_contains "$out" "ERROR download failed"
+	echo 1 >"$MOCK_OUT/$(batch_key).rc"
+	out=$(hub update-routers tbilisi </dev/null)
+	assert_contains "$out" "нет входа по ключу — сначала пункт 8"
+}
+
+test_hub_list_shows_version_and_node_cell() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub_online
+	mkdir -p "$(dirname "$HUB_STATE")"
+	printf 'tbilisi\t%s\t9\tmodel=mt3000 role=primary protect=node noupdate=on gp=up lock1=on lock2=on ping=12 ver=0.7.1\n' "$(date +%s)" >"$HUB_STATE"
+	out=$(hub list)
+	assert_contains "$out" "✓ online   ✓   нода    ✓    12 мс    0.7.1"
+	printf 'tbilisi\t%s\t9\tmodel=mt3000 role=secondary protect=on noupdate=on\n' "$(date +%s)" >"$HUB_STATE"
+	assert_contains "$(hub list)" "<0.7.1"
+}
+
+test_hub_trust_validates_and_dedupes() {
+	hub_seed
+	out=$(printf 'ssh-ed25519 AAAApc me@pc\ncommand="reboot" ssh-rsa AAAAx\nssh-ed25519 AAAApc same-key-other-name\nssh-rsa AAAA$(x)\n' | hub trust -)
+	assert_contains "$out" "ключей добавлено в список сервера: 1 (всего 1)"
+	assert_contains "$out" "пропущена строка"
+	assert_eq "$(cat "$HUB_TRUST")" "ssh-ed25519 AAAApc me@pc"
+	echo 'ssh-ed25519 AAAAadm admin@vps' >"$HUB_ADMIN_KEY.pub"
+	assert_eq "$(hub keys | grep -c .)" 2
+}
+
+test_hub_sync_pushes_all_keys_to_reachable_routers() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub add "GPX-JOIN v1 minsk ssh-ed25519 ${KB}X" >/dev/null
+	hub_online
+	echo 'ssh-ed25519 AAAApc me@pc' | hub trust - >/dev/null
+	r=$(sed -n "/^HUB_KEY_REMOTE='/,/'\$/p" "$REPO/hub/gpx-hub" | sed "1s/^HUB_KEY_REMOTE='//; \$s/'\$//")
+	echo 'GPXK 1' >"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 "$r")"
+	out=$(hub sync)
+	assert_contains "$out" "tbilisi: ✓ добавлено ключей: 1"
+	assert_contains "$out" "minsk: offline, пропускаю"
+}
+
+test_hub_key_script_on_busybox_dedupes_and_rejects_options() {
+	command -v busybox >/dev/null || { echo "skip: no busybox"; return 0; }
+	[ ! -d /etc/dropbear ] || { echo "skip: real /etc/dropbear here"; return 0; }
+	r=$(sed -n "/^HUB_KEY_REMOTE='/,/'\$/p" "$REPO/hub/gpx-hub" | sed "1s/^HUB_KEY_REMOTE='//; \$s/'\$//")
+	printf 'ssh-ed25519 AAAAold old@x' >"$HOME/.ssh/authorized_keys" # no newline at the end
+	out=$(printf 'ssh-ed25519 AAAAnew pc\nssh-ed25519 AAAAold renamed\ncommand="x" ssh-rsa AAAAevil\n' | busybox sh -c "$r")
+	assert_eq "$out" "GPXK 1"
+	assert_eq "$(cat "$HOME/.ssh/authorized_keys")" "ssh-ed25519 AAAAold old@x
+ssh-ed25519 AAAAnew pc"
+}
+
+test_hub_update_routers_accepts_y_anywhere() {
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	out=$(hub update-routers -y </dev/null)
+	assert_contains "$out" "tbilisi: offline, пропускаю"
+}
+
+test_hub_trust_takes_a_key_split_into_words() {
+	hub_seed
+	out=$(hub trust ssh-ed25519 AAAApc me@pc)
+	assert_contains "$out" "(всего 1)"
+	hub trust </dev/null >/dev/null 2>&1 && fail "trust without a key must fail"
+	ln -s /etc/passwd "$HUB_TRUST.x"; rm -f "$HUB_TRUST"; mv "$HUB_TRUST.x" "$HUB_TRUST"
+	hub trust ssh-ed25519 AAAAz z >/dev/null 2>&1 && fail "must refuse a symlinked list"
+	return 0
 }

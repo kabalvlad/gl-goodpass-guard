@@ -107,7 +107,7 @@ pc_ssh_to() {
 	_hub=$1 _n=$2 _p=$3 _cmd=${4:-} _batch=${5:-}
 	set -- -o "HostKeyAlias=gpx-$_n" -o StrictHostKeyChecking=accept-new -p "$_p"
 	[ "$_hub" = vps ] && set -- -J "$(pc_vps_target):$(hc vps SSH_PORT)" "$@"
-	[ "$_batch" = batch ] && set -- "$@" -o BatchMode=yes -o ConnectTimeout=8
+	[ "$_batch" = batch ] && set -- "$@" -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2
 	if [ -n "$_cmd" ]; then ssh "$@" root@127.0.0.1 "$_cmd"; else ssh "$@" root@127.0.0.1; fi
 }
 
@@ -171,11 +171,16 @@ status_cells() { # SUMMARY NAME
 	esac
 	_pr=$(sum_get protect "$1") _l1=$(sum_get lock1 "$1") _l2=$(sum_get lock2 "$1")
 	[ -n "$_l1" ] || { _l1=$_pr; _l2=$_pr; }
-	if [ "$_pr" = node ]; then _l1=$(t st_node) _l2=""; fi
+	if [ "$_pr" = node ]; then
+		_lk=$(pad "$(t st_node)" 8) # a node needs no locks: one cell over both columns
+	else
+		_lk="$(pad "$(mark "$_l1")" 4)$(pad "$(mark "$_l2")" 4)"
+	fi
 	_pg=$(sum_get ping "$1")
 	case "$_pg" in "" | -) _pg=- ;; *) _pg=$(t st_ms "$_pg") ;; esac
-	printf '%s%s%s%s%s' "$(pad "$(mark "$(sum_get gp "$1")")" 4)" "$(pad "$(mark "$_l1")" 4)" \
-		"$(pad "$(mark "$_l2")" 4)" "$(pad "$(mark "$(sum_get noupdate "$1")")" 5)" "$_pg"
+	_v=$(sum_get ver "$1") # gpx before 0.7.1 does not send its version
+	printf '%s%s%s%s%s' "$(pad "$(mark "$(sum_get gp "$1")")" 4)" "$_lk" \
+		"$(pad "$(mark "$(sum_get noupdate "$1")")" 5)" "$(pad "$_pg" 9)" "${_v:-<0.7.1}"
 }
 
 # cells for NAME from the hub cache (preferred hub first); empty when the hub has none
@@ -359,10 +364,19 @@ pc_key_ensure() {
 	ssh-keygen -q -t ed25519 -N "" -f "$PC_KEY" || die "ssh-keygen"
 }
 
-# Router side of "put my key" (same as gpx-hub): key from stdin, added once.
-PC_KEY_REMOTE='umask 077; read -r k; case "$k" in ssh-*|ecdsa-*) ;; *) exit 3 ;; esac
+# Router side of "put keys" (same as gpx-hub): keys from stdin, each added once.
+PC_KEY_REMOTE='umask 077
 if [ -d /etc/dropbear ]; then f=/etc/dropbear/authorized_keys; else mkdir -p ~/.ssh; f=~/.ssh/authorized_keys; fi
-touch "$f"; grep -qxF "$k" "$f" || printf "%s\n" "$k" >>"$f"; chmod 600 "$f"'
+touch "$f"; [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ] && echo >>"$f"
+n=0; while read -r k; do case "$k" in ssh-*|ecdsa-*) ;; *) continue ;; esac
+b=${k#* }; b=${b%% *}; grep -qF "$b" "$f" || { printf "%s\n" "$k" >>"$f"; n=$((n + 1)); }; done
+chmod 600 "$f"; echo "GPXK $n"'
+
+# keep only plain public keys (type body comment); options like command=... never pass
+pc_clean_keys() {
+	awk '$1 ~ /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))$/ && $2 ~ /^[A-Za-z0-9+\/=]+$/ && !seen[$2]++ {
+		c = $3; gsub(/[^A-Za-z0-9@._-]/, "", c); print $1, $2, (c == "" ? "gpx" : c) }'
+}
 
 pc_key_ok() { pc_ssh_to "$1" "$2" "$3" true batch </dev/null >/dev/null 2>&1; } # HUB NAME PORT
 
@@ -384,6 +398,87 @@ EOF
 	say "$(t pc_50 "$1")"
 	pc_ssh_to "$_h" "$1" "$_p" "$PC_KEY_REMOTE" <"$PC_KEY.pub" || { bad "$(t key_fail "$1")"; return 1; }
 	if pc_key_ok "$_h" "$1" "$_p"; then ok "$(t pc_51 "$1")"; else bad "$(t key_fail "$1")"; return 1; fi
+}
+
+# Router side of "update gpx" (same as gpx-hub).
+PC_UPD_REMOTE='v1=$(gpx version 2>/dev/null); gpx update "$REF" >/tmp/gpx-update.log 2>&1; rc=$?
+echo "GPXV ${v1#gpx } -> $(gpx version 2>/dev/null | sed "s/^gpx //")"
+[ "$rc" = 0 ] || tail -3 /tmp/gpx-update.log | tr -d "\000-\010\013-\037\177"; exit "$rc"'
+
+# Run "gpx update" on every (or one) router through its tunnel, with this PC's key.
+pc_update_routers() { # NAME | all
+	[ "$1" = -y ] && { ASSUME_YES=1; shift; }
+	[ "$2" = -y ] && ASSUME_YES=1
+	_nodes=$(pc_nodes)
+	[ -n "$_nodes" ] || { say "$(t pc_11)"; return 0; }
+	if [ -n "$1" ] && [ "$1" != all ]; then
+		_nodes=$(printf '%s\n' "$_nodes" | awk -F'\t' -v n="$1" '$1 == n')
+		[ -n "$_nodes" ] || die "$(t pc_48 "$1")"
+	fi
+	_cnt=$(printf '%s\n' "$_nodes" | grep -c .)
+	if [ -t 0 ]; then confirm "$(t up_confirm "$_cnt")" || return 1; fi
+	_ok=0
+	_tmp=$(mktemp) || die "mktemp"
+	printf '%s\n' "$_nodes" >"$_tmp"
+	while IFS="$PC_TAB" read -r _n _p _s _h; do
+		if [ "$_s" != online ]; then say "$(t key_offline "$_n")"; continue; fi
+		if ! pc_key_ok "$_h" "$_n" "$_p"; then say "$(t up_nokey_pc "$_n")"; continue; fi
+		say "$(t up_run "$_n")"
+		_out=$(pc_ssh_to "$_h" "$_n" "$_p" "REF=v$GPG_VERSION; $PC_UPD_REMOTE" batch </dev/null 2>&1)
+		_rc=$?
+		_vl=$(printf '%s\n' "$_out" | sed -n 's/^GPXV //p' | tail -1)
+		if [ "$_rc" = 0 ]; then
+			say "$(t up_ok "$_n" "${_vl:-?}")"
+			_ok=$((_ok + 1))
+		else
+			say "$(t up_fail "$_n")"
+			printf '%s\n' "$_out" | grep -v '^GPXV ' | sed 's/^/      /'
+		fi
+	done <"$_tmp"
+	rm -f "$_tmp"
+	say ""
+	say "$(t up_done "$_ok" "$_cnt")"
+	# the hub refreshes its status table now instead of in up to 5 minutes
+	for _h in $(pc_hubs); do pc_hub "$_h" nosudo poll </dev/null >/dev/null 2>&1; done
+	return 0
+}
+
+# Sync with the meeting server(s): the PC key goes to the server's list, the server's keys
+# come here, the server spreads them to its routers, this PC adds them where only it has a
+# key, and ~/.ssh/config gets every router. Private keys never leave their device.
+pc_sync() {
+	_hubs=$(pc_hubs)
+	[ -n "$_hubs" ] || die "$(t pc_24)"
+	pc_key_ensure
+	_all=$(mktemp) || die "mktemp"
+	cat "$PC_KEY.pub" >"$_all"
+	_hk=$(mktemp) || die "mktemp"
+	for _h in $_hubs; do
+		head1 "$(pc_hub_desc1 "$_h")"
+		if ! pc_hub "$_h" nosudo keys </dev/null 2>/dev/null | tr -d '\r' | pc_clean_keys >"$_hk"; then
+			warn "$(t sy_old_hub)"
+			continue
+		fi
+		# whoever is on the server list gets root on every router: show it, ask once
+		say "$(t sy_list)"
+		{ cat "$PC_KEY.pub"; cat "$_hk"; } | pc_clean_keys | awk '{printf "        %s  %s...\n", $3, substr($2, 1, 24)}'
+		confirm "$(t sy_confirm)" || { rm -f "$_all" "$_hk"; return 1; }
+		pc_hub "$_h" nosudo trust - <"$PC_KEY.pub" 2>&1 | tr -d '\r'
+		cat "$_hk" >>"$_all"
+		pc_hub "$_h" nosudo sync </dev/null 2>&1 | tr -d '\r'
+	done
+	rm -f "$_hk"
+	head1 "$(t sy_from_pc)"
+	_nodes=$(pc_nodes)
+	printf '%s\n' "$_nodes" | while IFS="$PC_TAB" read -r _n _p _s _h; do
+		[ -n "$_n" ] && [ "$_s" = online ] || continue
+		if ! pc_key_ok "$_h" "$_n" "$_p"; then say "$(t up_nokey_pc "$_n")"; continue; fi
+		_r=$(pc_clean_keys <"$_all" | pc_ssh_to "$_h" "$_n" "$_p" "$PC_KEY_REMOTE" batch 2>/dev/null | sed -n 's/^GPXK //p' | tail -1)
+		if [ -n "$_r" ]; then say "$(t sy_pushed "$_n" "$_r")"; else say "$(t sy_fail "$_n")"; fi
+	done
+	rm -f "$_all"
+	head1 "~/.ssh/config"
+	pc_sshconfig_update
 }
 
 # Register a router on every active hub and print ONE line for the router to paste.
@@ -496,6 +591,8 @@ pc_use_hub() { # self | vps | both
 	esac
 	pc_set HUB_MODE "$1"
 	ok "$(t pc_87 "$(pc_hub_desc)")"
+	# take over what the server already has: routers, keys, ~/.ssh/config
+	(pc_sync) || true
 	[ "$1" = both ] && say "$(t pc_88)"
 	return 0
 }
@@ -564,6 +661,8 @@ menu_pc() {
 		say "$(t pc_101)"
 		say "$(t pc_102)"
 		say "$(t pc_103)"
+		say "$(t up_item)"
+		say "$(t sy_item_pc)"
 		say "$(t pc_104)"
 		say "$(t lang_item l)"
 		say ""
@@ -579,6 +678,8 @@ menu_pc() {
 		7) ui_do pc_import ;;
 		8) ui_do pc_sshconfig_update ;;
 		9) (pc_direct_list); ui_pause ;;
+		s | S) ui_do pc_sync ;;
+		u | U) printf '%s' "$(t key_which_pc)"; read -r _r || _r=""; ui_do pc_update_routers "${_r:-all}" ;;
 		d | D) menu_switch_device; [ "$GPX_SWITCH" = 1 ] && return 0 ;;
 		l | L) lang_choose ;;
 		h | H | '?') ui_do help_pc ;;

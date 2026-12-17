@@ -23,7 +23,7 @@ setup() {
 	export MPTUN_TOOLS="$SB/mptun_tools" MPTUN_ROM="$SB/rom_mptun_tools" HW_MODEL_FILE="$SB/model"
 	export NU_LEGACY_SCRIPT="$SB/noupdate.sh" NU_LEGACY_STATE="$SB/noupdate.state"
 	export DROPBEAR_AUTH="$SB/authorized_keys" LINK_KEY="$SB/id_dropbear" GPG_BIN_LINK="$SB/gpguard-link"
-	export HUB_UID=0 HUB_DIR="$SB/hub" HUB_KEYS="$SB/rtunnel_keys" HUB_SSHD_MAIN="$SB/sshd_config" HUB_SSHD_D="$SB/sshd_config.d" HUB_BIN="$SB/gpx-hub" HUB_USER_SSH_CONFIG="$SB/hub-user-ssh/config" HUB_ADMIN_KEY="$SB/home/.ssh/id_ed25519" HUB_STATE="$SB/hub-state/status" HUB_CRON="$SB/cron.d/gpx-hub" LOCK_TIMER_PID="$SB/lock-timer.pid" FIREWALL_USER="$SB/firewall.user"
+	export HUB_UID=0 HUB_DIR="$SB/hub" HUB_KEYS="$SB/rtunnel_keys" HUB_SSHD_MAIN="$SB/sshd_config" HUB_SSHD_D="$SB/sshd_config.d" HUB_BIN="$SB/gpx-hub" HUB_USER_SSH_CONFIG="$SB/hub-user-ssh/config" HUB_ADMIN_KEY="$SB/home/.ssh/id_ed25519" HUB_STATE="$SB/hub-state/status" HUB_TRUST="$SB/hub-state/admin_keys" HUB_CRON="$SB/cron.d/gpx-hub" LOCK_TIMER_PID="$SB/lock-timer.pid" FIREWALL_USER="$SB/firewall.user"
 	# never touch the real home, ssh config or network
 	mkdir -p "$SB/home/.ssh"
 	export HOME="$SB/home" XDG_CONFIG_HOME="$SB/home/.config" GPX_DEVICE_FILE="$SB/device" OPENWRT_RELEASE="$SB/openwrt_release"
@@ -35,7 +35,11 @@ setup() {
 
 gpg() { $SHELL_UNDER_TEST "$REPO/gpguard" "$@"; }
 hub() { $SHELL_UNDER_TEST "$REPO/hub/gpx-hub" "$@"; }
-mock_key() { printf '%s' "$*" | sed 's/[^A-Za-z0-9.-]/_/g; s/_*$//'; }
+mock_key() {
+	_mk=$(printf '%s' "$*" | sed 's/[^A-Za-z0-9.-]/_/g; s/_*$//')
+	[ ${#_mk} -le 200 ] || _mk="h$(printf '%s' "$_mk" | cksum | cut -d' ' -f1)"
+	printf '%s' "$_mk"
+}
 uci_get() { uci -q get "$1"; }
 
 fail() { printf '    FAIL: %s\n' "$*"; exit 1; }

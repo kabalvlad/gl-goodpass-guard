@@ -119,6 +119,13 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guar
 
 GP — GoodPass 隧道，锁1/锁2 — 两把锁，更新 — 禁止更新，延迟 — 路由器到服务器。第 9 项立即查询。电脑从服务器获取同样的状态，自身不在后台运行任何程序。
 
+**所有设备的密钥 — 一键完成。** 每台设备只保存自己的密钥，私钥不会被复制，因此丢失一台设备不会让其他设备的访问失守。服务器保存一份包含你所有设备公钥的列表。
+- 服务器：`gpx-hub` → **s** 用自己的密钥把列表中的所有密钥写入每台路由器，无需密码。
+- 电脑：`gpx` → **s** 把本机密钥加入服务器列表，并取回服务器的密钥。随后服务器把它们写入自己的路由器，电脑再写入只有它能访问的路由器，并更新 `~/.ssh/config`。在电脑上设置好服务器后也会自动执行。
+- 结果：在一台设备上添加的路由器，执行“s”后在另一台上也能 `ssh 名称`。各处的密码登录都保留。
+
+**一键更新所有路由器上的 gpx。** 服务器：`gpx-hub` → **u**，电脑：`gpx` → **u**（回车 — 全部，或输入名称）。在每台路由器上通过密钥执行 `gpx update`，显示“旧 → 新”版本，然后刷新状态。路由器会更新到与按下按钮的服务器或电脑相同的版本：请先更新该设备。列表中的“版本”列显示哪些路由器版本较旧。
+
 **更新。** 在每台设备上执行 `gpx update`（路由器、服务器、电脑）。隧道、密钥和防火墙规则不受影响。旧版 gpx 的路由器仍会列出：锁按整体防护状态显示，GP 显示为短横线。
 
 ---
@@ -127,13 +134,13 @@ GP — GoodPass 隧道，锁1/锁2 — 两把锁，更新 — 禁止更新，延
 
 ```text
 gpx | gpx device [router|pc|server] | help | version | update [版本]
-电脑：    gpx routers [--full] | connect 名称 | net-check | key [名称|all]
+电脑：    gpx routers [--full] | connect 名称 | net-check | key [名称|all] | update-routers [名称|all] | sync
 路由器：  gpx status | check | summary | protect on|off|status | test up|run|down|clients
           gpx protect lock1|lock2 on|off [分钟]   （off 10 = 关闭 10 分钟）
           gpx noupdate on|off|status | role status|node|client|restore
           gpx link request 名称 服务器[:端口] | answer 'GPX-OK ...' | on | off | status
 服务器：  gpx-hub list | add 'GPX-JOIN ...' | ssh 名称 | remove 名称 | import 名称 端口 | init
-          gpx-hub key 名称|all | poll | cron
+          gpx-hub key 名称|all | poll | cron | update-routers [名称|all] | sync | trust - | keys
 ```
 
 命令前的参数：`-n` 只显示将要执行的操作而不做任何更改；`-y` 跳过确认。

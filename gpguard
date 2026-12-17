@@ -129,6 +129,8 @@ main() {
 	net-check) pc_check ;;
 	summary) router_summary "$@" ;;
 	key) pc_send_key "${1:-all}" ;;
+	update-routers) pc_update_routers "${1:-all}" "$2" ;;
+	sync) pc_sync ;;
 	status) cmd_status ;;
 	check) protect_status; [ "$GPG_FAILS" = 0 ] ;;
 	boot) cmd_boot ;;

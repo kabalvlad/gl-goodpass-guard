@@ -4,6 +4,8 @@
 name=$(basename "$0")
 [ -n "$MOCK_LOG" ] && echo "$name $*" >>"$MOCK_LOG"
 key=$(printf '%s %s' "$name" "$*" | sed 's/[^A-Za-z0-9.-]/_/g; s/_*$//')
+# long remote scripts: a short checksum instead of a too long file name
+[ ${#key} -le 200 ] || key="h$(printf '%s' "$key" | cksum | cut -d' ' -f1)"
 for k in "$key" "$name"; do
 	if [ -f "$MOCK_OUT/$k" ] || [ -f "$MOCK_OUT/$k.rc" ]; then
 		[ -f "$MOCK_OUT/$k" ] && cat "$MOCK_OUT/$k"

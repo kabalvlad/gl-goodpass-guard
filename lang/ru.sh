@@ -338,7 +338,7 @@ M_pc_txt_1='Компьютер пользователя
 Подключения из ~/.ssh/config (например router, router2): пункт 9 и проверка в пункте 3.
 Туннель без имени (подключён вручную до gpx) виден как port-NNNN: пункт 7 даёт ему имя.
 
-Команды: gpx connect ИМЯ | gpx key [ИМЯ|all] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+Команды: gpx connect ИМЯ | gpx key [ИМЯ|all] | gpx update-routers [ИМЯ|all] | gpx sync | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx — защита роутера GL.iNet + GoodPass
 
   gpx                          меню (первый запуск: язык, затем роутер / компьютер / сервер)
@@ -470,6 +470,10 @@ M_hub_txt_1='gpx-hub — сервер-посредник для SSH к роут�
   gpx-hub key ИМЯ|all          вход без пароля: поставить ключ на роутер(ы)
   gpx-hub poll                 опросить роутеры сейчас (cron делает это каждые 5 мин)
   gpx-hub cron                 включить опрос каждые 5 мин
+  gpx-hub update-routers [ИМЯ|all] [-y]   обновить gpx на роутерах
+  gpx-hub sync                 ключи всех устройств из списка -> на все роутеры
+  gpx-hub trust КЛЮЧ | -       добавить открытый ключ устройства в список (- = из stdin)
+  gpx-hub keys                 показать все ключи из списка
   gpx-hub sshconfig            блоки для ~/.ssh/config другого ПК (ssh gpx-ИМЯ)
   gpx-hub sshconfig local      ~/.ssh/config этого сервера: ssh ИМЯ
   gpx-hub version | help
@@ -517,7 +521,7 @@ M_key_use_pass='Вхожу по паролю.'
 M_key_which='Имя роутера (all — все)'
 M_key_which_pc='Имя роутера (Enter — все): '
 M_hub_key_item='  8) Вход без пароля: поставить ключ на роутер(ы)'
-M_st_head='GP  З1  З2  ОБН  ПИНГ'
+M_st_head='GP  З1  З2  ОБН  ПИНГ     ВЕРСИЯ'
 M_st_nokey='нет ключа: пункт 8 или gpx-hub key %s'
 M_st_nokey_pc='нет ключа на сервере: там gpx-hub key %s'
 M_st_noanswer='gpx не ответил (старая версия? на роутере: gpx update)'
@@ -562,3 +566,25 @@ M_lk_m5='  5) Выключить всё'
 M_lk_ask_min='Выключить замок %s на сколько минут? Enter = 10, 0 = пока не включу сам: '
 M_pr_old='файл %s от прежней версии gpguard: правила те же, обновится при переключении замка'
 M_hub_sshcfg_broken='~/.ssh/config не изменён: в %s есть начало блока gpx-hub без конца — поправьте вручную'
+# 0.7.1: update gpx on routers
+M_up_item='  u) Обновить gpx на роутерах (все или один)'
+M_up_confirm='Обновить gpx на роутерах: %s шт.? Защита, туннели и ключи не меняются.'
+M_up_run='%s: обновляю gpx...'
+M_up_ok='%s: ✓ %s'
+M_up_fail='%s: ✗ обновление не удалось:'
+M_up_nokey='%s: нет входа по ключу — сначала пункт 8'
+M_up_nokey_pc='%s: нет входа по ключу — сначала пункт 4'
+M_up_done='Обновлено: %s из %s.'
+# 0.7.1: sync of device keys
+M_sy_item='  s) Синхронизация: ключи всех ваших устройств → на все роутеры'
+M_sy_item_pc='  s) Синхронизация с сервером: роутеры, ключи, ~/.ssh/config'
+M_sy_keys='Ключей устройств в списке: %s'
+M_sy_pushed='%s: ✓ добавлено ключей: %s'
+M_sy_fail='%s: ✗ ключи разнести не удалось'
+M_sy_from_pc='Ключи с этого ПК (где у сервера нет доступа)'
+M_tr_added='ключей добавлено в список сервера: %s (всего %s)'
+M_tr_bad='пропущена строка: это не открытый SSH-ключ'
+M_sy_old_hub='на сервере старый gpx-hub без синхронизации — обновите его (на сервере: gpx update)'
+M_sy_list='Эти ключи получат вход root на роутеры этого сервера:'
+M_sy_confirm='Разнести их?'
+M_tr_usage='использование: gpx-hub trust ssh-ed25519 AAAA... [комментарий]  или  gpx-hub trust - <файл'

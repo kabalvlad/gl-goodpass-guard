@@ -336,7 +336,7 @@ First time:
 Hosts from ~/.ssh/config (e.g. router, router2): item 9 and the check in item 3.
 An unnamed tunnel (connected by hand before gpx) shows as port-NNNN: item 7 names it.
 
-Commands: gpx connect NAME | gpx key [NAME|all] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+Commands: gpx connect NAME | gpx key [NAME|all] | gpx update-routers [NAME|all] | gpx sync | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx — protection for GL.iNet + GoodPass routers
 
   gpx                          menu (first run: language, then router / computer / server)
@@ -468,6 +468,10 @@ M_hub_txt_1='gpx-hub — meeting server for SSH to gpx routers
   gpx-hub key NAME|all         login without a password: put the key on router(s)
   gpx-hub poll                 ask the routers now (cron does it every 5 min)
   gpx-hub cron                 turn on polling every 5 min
+  gpx-hub update-routers [NAME|all] [-y]   update gpx on the routers
+  gpx-hub sync                 keys of all listed devices -> every router
+  gpx-hub trust KEY | -        add a device public key to the list (- = stdin)
+  gpx-hub keys                 show all keys of the list
   gpx-hub sshconfig            blocks for ~/.ssh/config of another PC (ssh gpx-NAME)
   gpx-hub sshconfig local      ~/.ssh/config of this server: ssh NAME
   gpx-hub version | help
@@ -515,7 +519,7 @@ M_key_use_pass='Logging in with the password.'
 M_key_which='Router name (all — every router)'
 M_key_which_pc='Router name (Enter — all): '
 M_hub_key_item='  8) Login without a password: put the key on router(s)'
-M_st_head='GP  L1  L2  UPD  PING'
+M_st_head='GP  L1  L2  UPD  PING     VERSION'
 M_st_nokey='no key: item 8 or gpx-hub key %s'
 M_st_nokey_pc='no key on the server: there run gpx-hub key %s'
 M_st_noanswer='gpx did not answer (old version? on the router: gpx update)'
@@ -560,3 +564,25 @@ M_lk_m5='  5) Turn everything off'
 M_lk_ask_min='Switch lock %s off for how many minutes? Enter = 10, 0 = until I turn it on: '
 M_pr_old='file %s is from an older gpguard: same rules, refreshed when a lock is switched'
 M_hub_sshcfg_broken='~/.ssh/config left as is: %s has a gpx-hub block start without its end — fix it by hand'
+# 0.7.1: update gpx on routers
+M_up_item='  u) Update gpx on the routers (all or one)'
+M_up_confirm='Update gpx on %s router(s)? Protection, tunnels and keys stay as they are.'
+M_up_run='%s: updating gpx...'
+M_up_ok='%s: ✓ %s'
+M_up_fail='%s: ✗ update failed:'
+M_up_nokey='%s: no key login — use item 8 first'
+M_up_nokey_pc='%s: no key login — use item 4 first'
+M_up_done='Updated: %s of %s.'
+# 0.7.1: sync of device keys
+M_sy_item='  s) Sync: keys of all your devices → every router'
+M_sy_item_pc='  s) Sync with the server: routers, keys, ~/.ssh/config'
+M_sy_keys='Device keys in the list: %s'
+M_sy_pushed='%s: ✓ keys added: %s'
+M_sy_fail='%s: ✗ could not put the keys'
+M_sy_from_pc='Keys from this PC (where the server has no access)'
+M_tr_added='keys added to the server list: %s (total %s)'
+M_tr_bad='line skipped: not a public SSH key'
+M_sy_old_hub='the server has an old gpx-hub without sync — update it (on the server: gpx update)'
+M_sy_list='These keys get root login to the routers of this server:'
+M_sy_confirm='Spread them?'
+M_tr_usage='usage: gpx-hub trust ssh-ed25519 AAAA... [comment]  or  gpx-hub trust - <file'

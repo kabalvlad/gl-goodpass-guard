@@ -119,6 +119,13 @@ router status: 3 min ago (the server asks every 5 min)
 
 GP — GoodPass tunnel, L1/L2 — locks, UPD — updates blocked, PING — from the router to the server. Item 9 asks right away. The computer takes the same status from the server and runs nothing in the background.
 
+**Keys of all devices — one button.** Every device keeps its own key. Private keys are never copied, so losing one device does not open access for the others. The server keeps one list of the public keys of all your devices.
+- Server: `gpx-hub` → **s** puts every key of the list on every router, with its own key and no passwords.
+- Computer: `gpx` → **s** adds the PC key to the server list and takes the server keys. Then the server spreads them to its routers, the PC adds them where only it has access, and `~/.ssh/config` is updated. This also runs right after the server is set up on the PC.
+- Result: a router added on one device is reachable with `ssh NAME` on the other after "s". Password login stays everywhere.
+
+**Update gpx on all routers — one button.** Server: `gpx-hub` → **u**, computer: `gpx` → **u** (Enter — all, or a name). `gpx update` runs on each router over the key, the version "before → after" is shown, then the status is refreshed. Routers get the same version as the server or computer the button was pressed on: update that one first. The VERSION column shows which routers are behind.
+
 **Updating.** `gpx update` on every device (router, server, computer). Tunnels, keys and firewall rules are not touched. A router with an older gpx is still listed: its locks follow the overall protection state and GP shows a dash.
 
 ---
@@ -127,13 +134,13 @@ GP — GoodPass tunnel, L1/L2 — locks, UPD — updates blocked, PING — from 
 
 ```text
 gpx | gpx device [router|pc|server] | help | version | update [version]
-Computer:  gpx routers [--full] | connect NAME | net-check | key [NAME|all]
+Computer:  gpx routers [--full] | connect NAME | net-check | key [NAME|all] | update-routers [NAME|all] | sync
 Router:    gpx status | check | summary | protect on|off|status | test up|run|down|clients
            gpx protect lock1|lock2 on|off [min]   (off 10 = off for 10 minutes)
            gpx noupdate on|off|status | role status|node|client|restore
            gpx link request NAME SERVER[:PORT] | answer 'GPX-OK ...' | on | off | status
 Server:    gpx-hub list | add 'GPX-JOIN ...' | ssh NAME | remove NAME | import NAME PORT | init
-           gpx-hub key NAME|all | poll | cron
+           gpx-hub key NAME|all | poll | cron | update-routers [NAME|all] | sync | trust - | keys
 ```
 
 Flags before the command: `-n` shows what would be done without changing anything; `-y` skips questions.

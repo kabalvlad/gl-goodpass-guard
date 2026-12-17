@@ -67,11 +67,11 @@ router_summary() {
 	[ "$1" = --ping ] && _ph=$2
 	if nu_all_listed; then _nu=on; else _nu=off; fi
 	if tunnel_up; then _gp=up; else _gp=down; fi
-	printf 'model=%s fw=%s role=%s protect=%s noupdate=%s gp=%s lock1=%s lock2=%s ping=%s\n' \
+	printf 'model=%s fw=%s role=%s protect=%s noupdate=%s gp=%s lock1=%s lock2=%s ping=%s ver=%s\n' \
 		"$(tr -d ' \t\r\n' <"$HW_MODEL_FILE" 2>/dev/null || echo ?)" \
 		"$(tr -d ' \t\r\n' </etc/glversion 2>/dev/null || echo ?)" \
 		"$(goodpass_identity)" "$(protect_state)" "$_nu" "$_gp" "$(lock1_state)" "$(lock2_state)" \
-		"$(if [ -n "$_ph" ]; then summary_ping "$_ph"; else echo -; fi)"
+		"$(if [ -n "$_ph" ]; then summary_ping "$_ph"; else echo -; fi)" "$GPG_VERSION"
 }
 
 qs_noupdate() { if nu_all_listed; then st_on "$(t mn_6)"; else st_off "$(t mn_7)"; fi; }

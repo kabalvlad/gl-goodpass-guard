@@ -119,6 +119,13 @@ estado de routers: hace 3 min (el servidor consulta cada 5 min)
 
 GP — túnel GoodPass, C1/C2 — candados, ACT — actualizaciones bloqueadas, PING — del router al servidor. La opción 9 consulta al momento. El ordenador toma el mismo estado del servidor y no ejecuta nada en segundo plano.
 
+**Claves de todos los dispositivos — con un botón.** Cada dispositivo guarda su propia clave. Las claves privadas nunca se copian, así que perder un dispositivo no abre el acceso a los demás. El servidor guarda una lista con las claves públicas de todos sus dispositivos.
+- Servidor: `gpx-hub` → **s** pone todas las claves de la lista en cada router, con su propia clave y sin contraseñas.
+- Ordenador: `gpx` → **s** añade la clave del PC a la lista del servidor y trae las claves del servidor. Luego el servidor las reparte a sus routers, el PC las añade donde solo él tiene acceso y se actualiza `~/.ssh/config`. También se hace solo después de configurar el servidor en el PC.
+- Resultado: un router añadido en un dispositivo es accesible con `ssh NOMBRE` en el otro después de «s». El acceso con contraseña se mantiene en todas partes.
+
+**Actualizar gpx en todos los routers — con un botón.** Servidor: `gpx-hub` → **u**, ordenador: `gpx` → **u** (Enter — todos, o un nombre). En cada router se ejecuta `gpx update` con la clave, se muestra la versión «antes → después» y luego se actualiza el estado. Los routers reciben la misma versión que tiene el servidor u ordenador donde se pulsó el botón: actualícelo primero. La columna VERSIÓN muestra qué routers van atrasados.
+
 **Actualizar.** `gpx update` en cada dispositivo (router, servidor, ordenador). Los túneles, las claves y las reglas del firewall no se tocan. Un router con un gpx antiguo sigue en la lista: sus candados siguen el estado general de la protección y GP muestra un guion.
 
 ---
@@ -127,13 +134,13 @@ GP — túnel GoodPass, C1/C2 — candados, ACT — actualizaciones bloqueadas, 
 
 ```text
 gpx | gpx device [router|pc|server] | help | version | update [versión]
-Ordenador: gpx routers [--full] | connect NOMBRE | net-check | key [NOMBRE|all]
+Ordenador: gpx routers [--full] | connect NOMBRE | net-check | key [NOMBRE|all] | update-routers [NOMBRE|all] | sync
 Router:    gpx status | check | summary | protect on|off|status | test up|run|down|clients
            gpx protect lock1|lock2 on|off [min]   (off 10 = desactivar 10 minutos)
            gpx noupdate on|off|status | role status|node|client|restore
            gpx link request NOMBRE SERVIDOR[:PUERTO] | answer 'GPX-OK ...' | on | off | status
 Servidor:  gpx-hub list | add 'GPX-JOIN ...' | ssh NOMBRE | remove NOMBRE | import NOMBRE PUERTO | init
-           gpx-hub key NOMBRE|all | poll | cron
+           gpx-hub key NOMBRE|all | poll | cron | update-routers [NOMBRE|all] | sync | trust - | keys
 ```
 
 Opciones antes del comando: `-n` muestra qué se haría sin cambiar nada; `-y` omite las preguntas.

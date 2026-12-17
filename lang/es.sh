@@ -336,7 +336,7 @@ La primera vez:
 Conexiones de ~/.ssh/config (p. ej. router, router2): opción 9 y la comprobación de la opción 3.
 Un túnel sin nombre (conectado a mano antes de gpx) aparece como port-NNNN: la opción 7 le da nombre.
 
-Comandos: gpx connect NOMBRE | gpx key [NOMBRE|all] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+Comandos: gpx connect NOMBRE | gpx key [NOMBRE|all] | gpx update-routers [NOMBRE|all] | gpx sync | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx — protección para routers GL.iNet + GoodPass
 
   gpx                          menú (la primera vez: idioma, luego router / ordenador / servidor)
@@ -468,6 +468,10 @@ M_hub_txt_1='gpx-hub — servidor intermedio para SSH a routers gpx
   gpx-hub key NOMBRE|all       acceso sin contraseña: poner la clave en router(s)
   gpx-hub poll                 consultar los routers ahora (cron lo hace cada 5 min)
   gpx-hub cron                 activar la consulta cada 5 min
+  gpx-hub update-routers [NOMBRE|all] [-y]   actualizar gpx en los routers
+  gpx-hub sync                 claves de todos los dispositivos de la lista -> a cada router
+  gpx-hub trust CLAVE | -      añadir la clave pública de un dispositivo a la lista (- = stdin)
+  gpx-hub keys                 mostrar todas las claves de la lista
   gpx-hub sshconfig            bloques para ~/.ssh/config de otro PC (ssh gpx-NOMBRE)
   gpx-hub sshconfig local      ~/.ssh/config de este servidor: ssh NOMBRE
   gpx-hub version | help
@@ -515,7 +519,7 @@ M_key_use_pass='Entrando con contraseña.'
 M_key_which='Nombre del router (all — todos)'
 M_key_which_pc='Nombre del router (Enter — todos): '
 M_hub_key_item='  8) Acceso sin contraseña: poner la clave en router(s)'
-M_st_head='GP  C1  C2  ACT  PING'
+M_st_head='GP  C1  C2  ACT  PING     VERSIÓN'
 M_st_nokey='sin clave: opción 8 o gpx-hub key %s'
 M_st_nokey_pc='sin clave en el servidor: allí gpx-hub key %s'
 M_st_noanswer='gpx no respondió (¿versión antigua? en el router: gpx update)'
@@ -560,3 +564,25 @@ M_lk_m5='  5) Desactivar todo'
 M_lk_ask_min='¿Desactivar el candado %s durante cuántos minutos? Enter = 10, 0 = hasta que lo active yo: '
 M_pr_old='el archivo %s es de un gpguard anterior: mismas reglas, se actualiza al cambiar un candado'
 M_hub_sshcfg_broken='~/.ssh/config sin cambios: %s tiene el inicio del bloque gpx-hub sin su final — corríjalo a mano'
+# 0.7.1: update gpx on routers
+M_up_item='  u) Actualizar gpx en los routers (todos o uno)'
+M_up_confirm='¿Actualizar gpx en %s router(s)? La protección, los túneles y las claves no cambian.'
+M_up_run='%s: actualizando gpx...'
+M_up_ok='%s: ✓ %s'
+M_up_fail='%s: ✗ la actualización falló:'
+M_up_nokey='%s: sin acceso con clave — primero la opción 8'
+M_up_nokey_pc='%s: sin acceso con clave — primero la opción 4'
+M_up_done='Actualizados: %s de %s.'
+# 0.7.1: sync of device keys
+M_sy_item='  s) Sincronizar: claves de todos sus dispositivos → a cada router'
+M_sy_item_pc='  s) Sincronizar con el servidor: routers, claves, ~/.ssh/config'
+M_sy_keys='Claves de dispositivos en la lista: %s'
+M_sy_pushed='%s: ✓ claves añadidas: %s'
+M_sy_fail='%s: ✗ no se pudieron poner las claves'
+M_sy_from_pc='Claves desde este PC (donde el servidor no tiene acceso)'
+M_tr_added='claves añadidas a la lista del servidor: %s (total %s)'
+M_tr_bad='línea omitida: no es una clave SSH pública'
+M_sy_old_hub='el servidor tiene un gpx-hub antiguo sin sincronización — actualícelo (en el servidor: gpx update)'
+M_sy_list='Estas claves tendrán acceso root a los routers de este servidor:'
+M_sy_confirm='¿Repartirlas?'
+M_tr_usage='uso: gpx-hub trust ssh-ed25519 AAAA... [comentario]  o  gpx-hub trust - <archivo'

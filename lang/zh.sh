@@ -336,7 +336,7 @@ M_pc_txt_1='用户电脑
 ~/.ssh/config 中的连接（例如 router、router2）：菜单项 9，以及菜单项 3 中的检查。
 未命名的隧道（在使用 gpx 之前手动连接）显示为 port-NNNN：菜单项 7 为其命名。
 
-命令：gpx connect 名称 | gpx key [名称|all] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+命令：gpx connect 名称 | gpx key [名称|all] | gpx update-routers [名称|all] | gpx sync | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx —— GL.iNet + GoodPass 路由器防护工具
 
   gpx                          菜单（首次运行：先选语言，再选 路由器 / 电脑 / 服务器）
@@ -468,6 +468,10 @@ M_hub_txt_1='gpx-hub —— 用于 SSH 访问 gpx 路由器的中转服务器
   gpx-hub key 名称|all         免密码登录：把密钥写入路由器
   gpx-hub poll                 立即查询路由器（cron 每 5 分钟执行一次）
   gpx-hub cron                 开启每 5 分钟查询
+  gpx-hub update-routers [名称|all] [-y]   更新路由器上的 gpx
+  gpx-hub sync                 把列表中所有设备的密钥写入每台路由器
+  gpx-hub trust 密钥 | -       把设备公钥加入列表（- = 从 stdin）
+  gpx-hub keys                 显示列表中的所有密钥
   gpx-hub sshconfig            用于另一台电脑 ~/.ssh/config 的配置块（ssh gpx-名称）
   gpx-hub sshconfig local      本服务器的 ~/.ssh/config：ssh 名称
   gpx-hub version | help
@@ -515,7 +519,7 @@ M_key_use_pass='使用密码登录。'
 M_key_which='路由器名称（all — 全部）'
 M_key_which_pc='路由器名称（回车 — 全部）：'
 M_hub_key_item='  8) 免密码登录：把密钥写入路由器'
-M_st_head='GP  锁1 锁2 更新 延迟'
+M_st_head='GP  锁1 锁2 更新 延迟     版本'
 M_st_nokey='无密钥：第 8 项或 gpx-hub key %s'
 M_st_nokey_pc='服务器上无密钥：在服务器运行 gpx-hub key %s'
 M_st_noanswer='gpx 无应答（旧版本？在路由器上：gpx update）'
@@ -560,3 +564,25 @@ M_lk_m5='  5) 全部关闭'
 M_lk_ask_min='锁 %s 关闭多少分钟？回车 = 10，0 = 直到我手动开启：'
 M_pr_old='文件 %s 来自旧版 gpguard：规则相同，切换锁时会更新'
 M_hub_sshcfg_broken='未修改 ~/.ssh/config：%s 中有 gpx-hub 块的开头但没有结尾 — 请手动修复'
+# 0.7.1: update gpx on routers
+M_up_item='  u) 更新路由器上的 gpx（全部或一台）'
+M_up_confirm='更新 %s 台路由器上的 gpx？防护、隧道和密钥保持不变。'
+M_up_run='%s：正在更新 gpx...'
+M_up_ok='%s：✓ %s'
+M_up_fail='%s：✗ 更新失败：'
+M_up_nokey='%s：无法用密钥登录 — 请先使用第 8 项'
+M_up_nokey_pc='%s：无法用密钥登录 — 请先使用第 4 项'
+M_up_done='已更新：%s / %s。'
+# 0.7.1: sync of device keys
+M_sy_item='  s) 同步：把你所有设备的密钥写入每台路由器'
+M_sy_item_pc='  s) 与服务器同步：路由器、密钥、~/.ssh/config'
+M_sy_keys='列表中的设备密钥：%s'
+M_sy_pushed='%s：✓ 已添加密钥：%s'
+M_sy_fail='%s：✗ 密钥写入失败'
+M_sy_from_pc='来自本机的密钥（服务器无法访问的路由器）'
+M_tr_added='已加入服务器列表的密钥：%s（共 %s）'
+M_tr_bad='已跳过一行：不是 SSH 公钥'
+M_sy_old_hub='服务器上的 gpx-hub 版本较旧，不支持同步 — 请更新（在服务器上：gpx update）'
+M_sy_list='以下密钥将获得该服务器所连路由器的 root 登录权限：'
+M_sy_confirm='写入这些密钥？'
+M_tr_usage='用法：gpx-hub trust ssh-ed25519 AAAA... [注释]  或  gpx-hub trust - <文件'
