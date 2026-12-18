@@ -10,9 +10,9 @@ start_service() {
 	dbclient=$(command -v dbclient) || return 1
 	# After a router reboot the server may still hold the old session (up to ~90 s):
 	# the new forward is refused. Exit then, so procd retries, instead of hanging on
-	# without a tunnel. Only if this dropbear knows the option.
+	# without a tunnel. Only if this dropbear knows the option ("-h" does not list them).
 	fwdfail=""
-	"$dbclient" -h 2>&1 | grep -q ExitOnForwardFailure && fwdfail="-o ExitOnForwardFailure=yes"
+	"$dbclient" -o help 2>&1 | grep -q ExitOnForwardFailure && fwdfail="-o ExitOnForwardFailure=yes"
 	for sec in link link2; do
 		host=$(uci -q get "gpguard.$sec.host") || continue
 		rport=$(uci -q get "gpguard.$sec.rport") || continue

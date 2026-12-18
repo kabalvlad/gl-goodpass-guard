@@ -113,3 +113,47 @@ test_link_key_prints_restricted_line() {
 	out=$(gpg link key)
 	assert_contains "$out" 'restrict,port-forwarding,permitlisten="2224",permitopen="127.0.0.1:*" ssh-ed25519 AAAAkey root@router'
 }
+
+# Runs start_service of the real init file with procd stubbed; prints the tunnel command.
+link_init_command() {
+	uci set gpguard.link.enabled=1
+	uci set gpguard.link.host=vps.example.org
+	uci set gpguard.link.rport=2228
+	(
+		procd_open_instance() { :; }
+		procd_close_instance() { :; }
+		procd_set_param() { [ "$1" = command ] && { shift; echo "$*"; }; return 0; }
+		# shellcheck source=/dev/null
+		. "$REPO/files/gpguard-link.init"
+		start_service
+	)
+}
+
+# dropbear lists option names only in "-o help", "-h" just mentions that command
+test_link_init_exits_when_forward_is_refused() {
+	echo "-o option     Set option in OpenSSH-like format ('-o help' to list options)" >"$MOCK_OUT/$(mock_key dbclient -h)"
+	printf 'dbclient: Available options:\n\tBatchMode\n\tExitOnForwardFailure\n' >"$MOCK_OUT/$(mock_key dbclient -o help)"
+	assert_contains "$(link_init_command)" "-o ExitOnForwardFailure=yes"
+}
+
+test_link_init_old_dropbear_without_option() {
+	printf 'dbclient: Available options:\n\tBatchMode\n' >"$MOCK_OUT/$(mock_key dbclient -o help)"
+	out=$(link_init_command)
+	assert_contains "$out" "-R 2228:127.0.0.1:22"
+	assert_not_contains "$out" "ExitOnForwardFailure"
+}
+
+# The init system starts the tunnel with the old file before "gpx boot" replaces it.
+test_boot_restarts_tunnel_only_when_init_changed() {
+	uci set gpguard.link.enabled=1
+	cp "$REPO/tests/mocks/generic" "$SB/new.init"
+	export LINK_INIT_SRC="$SB/new.init"
+	printf '#!/bin/sh\n# old\n' >"$INITD/gpguard-link"
+	chmod +x "$INITD/gpguard-link"
+	gpg boot
+	grep -q '^gpguard-link restart' "$MOCK_LOG" || fail "new init file not applied"
+	: >"$MOCK_LOG"
+	gpg boot
+	grep -q '^gpguard-link restart' "$MOCK_LOG" && fail "working tunnel restarted without need"
+	return 0
+}

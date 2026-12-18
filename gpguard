@@ -67,9 +67,12 @@ cmd_boot() {
 	noupdate_boot
 	lock_timer_pending && lock_timer_spawn
 	if [ "$(gcfg_get link.enabled)" = 1 ]; then
+		# after an update the tunnel was started by the old init file: apply the new one
+		_act=start
+		cmp -s "$LINK_INIT_SRC" "$LINK_INIT" || _act=restart
 		link_install_init
 		"$LINK_INIT" enable
-		link_running || "$LINK_INIT" start
+		if [ "$_act" = restart ] || ! link_running; then "$LINK_INIT" "$_act"; fi
 	fi
 }
 
