@@ -206,13 +206,13 @@ test_pc_both_one_line_per_router_with_ping_per_path() {
 	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
 	echo 'LISTEN 0 128 127.0.0.1:2223' >"$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
 	printf 'tbilisi\t2301\tonline\n' | vps_says gpx-hub list --raw
-	printf '@hubver\t0.7.3\ntbilisi\t1\t500\tmodel=x role=secondary protect=on noupdate=on gp=up lock1=on lock2=on ping=49 ver=0.7.3\n' \
+	printf '@hubver\t0.7.4\ntbilisi\t1\t500\tmodel=x role=secondary protect=on noupdate=on gp=up lock1=on lock2=on ping=49 ver=0.7.4\n' \
 		>"$MOCK_OUT/$(mock_key ssh -o BatchMode=yes -o ConnectTimeout=8 -p 22 me@vps.example.org gpx-hub status)"
 	mkdir -p "$(dirname "$HUB_STATE")"
-	printf 'tbilisi\t%s\t30\tmodel=x role=secondary protect=on noupdate=on gp=up lock1=on lock2=off ping=3 ver=0.7.3\n' "$(date +%s)" >"$HUB_STATE"
+	printf 'tbilisi\t%s\t30\tmodel=x role=secondary protect=on noupdate=on gp=up lock1=on lock2=off ping=3 ver=0.7.4\n' "$(date +%s)" >"$HUB_STATE"
 	out=$(printf 'q\n' | gpg)
-	assert_contains "$out" "Версии: этот ПК gpx 0.7.3 · ПК gpx-hub 0.7.3 · VPS gpx-hub 0.7.3"
-	assert_contains "$out" "tbilisi        ✓ 3 мс       ✓ 49 мс      ✓   ✓   ✗   ✓    0.7.3"
+	assert_contains "$out" "Версии: этот ПК gpx 0.7.4 · ПК gpx-hub 0.7.4 · VPS gpx-hub 0.7.4"
+	assert_contains "$out" "tbilisi        ✓ 3 мс       ✓ 49 мс      ✓   ✓   ✗   ✓    0.7.4"
 	[ "$(printf '%s\n' "$out" | grep -c tbilisi)" = 1 ] || fail "router must take one line"
 }
 

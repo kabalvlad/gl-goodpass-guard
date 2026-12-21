@@ -152,7 +152,7 @@ gpx | gpx device [router|pc|server] | help | version | update [版本]
 
 ## 安全
 
-- 安装程序通过 HTTPS 从 GitHub 下载代码并运行，没有签名。若要在所有设备上使用同一版本，请指定标签：`sh -c "$(curl -fsSL .../install.sh)" - v0.7.3`。
+- 安装程序通过 HTTPS 从 GitHub 下载代码并运行，没有签名。若要在所有设备上使用同一版本，请指定标签：`sh -c "$(curl -fsSL .../install.sh)" - v0.7.4`。
 - 服务器上每台路由器都有独立的密钥和端口（`restrict,port-forwarding,permitlisten="端口"`），无法占用其他路由器的端口。`rtunnel` 没有 shell 和密码。
 - 路由器在首次连接时接受服务器的主机密钥，与 `ssh` 首次登录相同。请在确认地址确实是你的服务器时进行首次连接。
 - 路由器密钥 `/etc/gpguard/id_dropbear` 会包含在路由器的配置备份中。如果备份泄露：执行 `gpx-hub remove 名称`，然后重新连接路由器。

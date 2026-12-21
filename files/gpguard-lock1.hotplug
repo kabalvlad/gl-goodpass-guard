@@ -1,0 +1,8 @@
+#!/bin/sh
+# gpguard: GL firmware switches "<vpn server>2wan" back on whenever a VPN server interface
+# comes up (wgserver, ovpnserver: /lib/functions/vpn_server_func.sh). That opens lock 1.
+# Close it again if gpguard had it on. Installed and removed by gpguard together with lock 1.
+[ "$ACTION" = ifup ] || exit 0
+[ -x /etc/gpguard/gpguard ] || exit 0
+# let the firmware finish its own firewall changes first
+(sleep 5; /etc/gpguard/gpguard protect enforce) </dev/null >/dev/null 2>&1 &

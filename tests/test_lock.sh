@@ -178,3 +178,96 @@ test_link_add_refuses_when_tunnels_switched_off() {
 	gpg -y link add 'GPX-OK v1 tbilisi hub.example.org 2222 rtunnel 2223' >/dev/null 2>&1 && fail "switched-off tunnels woken up"
 	assert_eq "$(uci_get gpguard.link2.host)" "" "nothing written"
 }
+
+# GL firmware: a VPN server coming up sets firewall.<iface>2wan.enabled=1 (vpn_server_func.sh).
+gl_opens_wgserver2wan() {
+	uci set firewall.wgserver2wan=forwarding
+	uci set firewall.wgserver2wan.src=wgserver
+	uci set firewall.wgserver2wan.dest=wan
+	uci set firewall.wgserver2wan.enabled=1
+}
+
+test_lock1_on_installs_hotplug_hook() {
+	seed_router
+	gpg -y protect on >/dev/null
+	cmp -s "$REPO/files/gpguard-lock1.hotplug" "$LOCK1_HOTPLUG" || fail "hotplug hook not installed"
+	assert_file_has "$SYSUPGRADE_CONF" "$LOCK1_HOTPLUG"
+}
+
+test_lock1_off_removes_hotplug_hook() {
+	seed_router
+	gpg -y protect on >/dev/null
+	gpg -y protect lock1 off >/dev/null
+	[ ! -f "$LOCK1_HOTPLUG" ] || fail "hook left after lock 1 off"
+	assert_file_lacks "$SYSUPGRADE_CONF" "$LOCK1_HOTPLUG"
+}
+
+test_enforce_closes_forwarding_opened_by_firmware() {
+	seed_router
+	gpg -y protect on >/dev/null
+	gl_opens_wgserver2wan
+	: >"$MOCK_LOG"
+	gpg protect enforce
+	assert_eq "$(uci_get firewall.wgserver2wan.enabled)" 0 "wgserver2wan must be closed again"
+	assert_eq "$(uci_get 'firewall.@forwarding[0].enabled')" 0
+	assert_contains "$(uci_get gpguard.protect.reopen)" "wgserver2wan" "lock 1 off must give it back"
+	grep -q "firewall reload" "$MOCK_LOG" || fail "firewall not reloaded"
+	case "$SHELL_UNDER_TEST" in *busybox*) ;; # busybox runs its own logger applet
+	*) grep -q "logger .*wgserver2wan" "$MOCK_LOG" || fail "not logged" ;; esac
+}
+
+test_enforce_does_nothing_when_all_closed() {
+	seed_router
+	gpg -y protect on >/dev/null
+	: >"$MOCK_LOG"
+	gpg protect enforce
+	! grep -q "firewall reload" "$MOCK_LOG" || fail "needless firewall reload"
+}
+
+test_enforce_keeps_lock1_open_when_switched_off() {
+	seed_router
+	gpg -y protect on >/dev/null
+	gpg -y protect lock1 off >/dev/null
+	gl_opens_wgserver2wan
+	gpg protect enforce
+	assert_eq "$(uci_get firewall.wgserver2wan.enabled)" 1 "lock 1 is off by the user"
+	assert_eq "$(uci_get 'firewall.@forwarding[0].enabled')" 1
+}
+
+test_enforce_respects_lock1_timer() {
+	seed_router
+	gpg -y protect on >/dev/null
+	uci set "gpguard.protect.lock1_until=$(($(date +%s) + 600))"
+	gl_opens_wgserver2wan
+	gpg protect enforce
+	assert_eq "$(uci_get firewall.wgserver2wan.enabled)" 1 "lock 1 is off for a while"
+}
+
+test_boot_recloses_lock1_and_installs_hook_on_older_setup() {
+	seed_router
+	gpg -y protect on >/dev/null
+	rm -f "$LOCK1_HOTPLUG" # set up by gpguard < 0.7.4
+	gl_opens_wgserver2wan
+	gpg boot
+	assert_eq "$(uci_get firewall.wgserver2wan.enabled)" 0
+	[ -f "$LOCK1_HOTPLUG" ] || fail "hook not installed at boot"
+}
+
+test_boot_leaves_router_without_protection_alone() {
+	seed_router
+	gl_opens_wgserver2wan
+	gpg boot
+	assert_eq "$(uci_get firewall.wgserver2wan.enabled)" 1
+	[ ! -f "$LOCK1_HOTPLUG" ] || fail "hook installed without protection"
+}
+
+test_hotplug_hook_runs_enforce_only_on_ifup() {
+	skip_on_busybox sleep
+	sed "s#/etc/gpguard/gpguard#$SB/fake-gpguard#g" "$REPO/files/gpguard-lock1.hotplug" >"$SB/hook"
+	printf '#!/bin/sh\necho "enforce $*" >>"%s"\n' "$SB/enf" >"$SB/fake-gpguard"
+	chmod +x "$SB/fake-gpguard"
+	(ACTION=ifdown INTERFACE=wgserver; . "$SB/hook")
+	(ACTION=ifup INTERFACE=wgserver; . "$SB/hook")
+	i=0; while [ ! -s "$SB/enf" ] && [ $i -lt 50 ]; do i=$((i + 1)); /bin/sleep 0.1; done
+	assert_eq "$(cat "$SB/enf" 2>/dev/null)" "enforce protect enforce"
+}

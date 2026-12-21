@@ -21,6 +21,7 @@ lock1_close() {
 	run uci commit firewall
 	_open=${_open# }
 	[ -n "$(gcfg_get protect.reopen)" ] || gcfg_set "protect.reopen=${_open:-none}"
+	lock1_hook_install
 }
 
 # Re-open only what was open before gpguard (all, if unknown: old manual setup).
@@ -31,6 +32,7 @@ lock1_open() {
 	for s in $_list; do run uci set "firewall.$s.enabled=1"; done
 	run uci commit firewall
 	gcfg_set "protect.reopen="
+	lock1_hook_remove
 }
 
 ipv6_off() {

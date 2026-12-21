@@ -8,6 +8,10 @@
 
 LOCK_TIMER_PID=${LOCK_TIMER_PID:-/var/run/gpx-lock-timer.pid}
 LOCK_TIMER_STEP=${LOCK_TIMER_STEP:-10}
+# GL firmware opens "<vpn server>2wan" again when the server comes up: this hook closes it.
+LOCK1_HOTPLUG=${LOCK1_HOTPLUG:-/etc/hotplug.d/iface/95-gpguard-lock1}
+LOCK1_HOTPLUG_SRC="$GPG_ROOT/files/gpguard-lock1.hotplug"
+LOCK1_MUTEX=${LOCK1_MUTEX:-/var/run/gpx-lock1.lock}
 
 lock1_state() { # on | off
 	_n=0
@@ -55,6 +59,51 @@ base_remove() {
 	backup_file "$KS_FILE"
 	run rm -f "$KS_FILE"
 	remove_line "$SYSUPGRADE_CONF" "$KS_FILE"
+}
+
+# Lock 1 was switched on by gpguard and is not off for a while.
+lock1_wanted() { [ -n "$(gcfg_get protect.reopen)" ] && [ -z "$(gcfg_get protect.lock1_until)" ]; }
+
+lock1_hook_install() {
+	keep_on_upgrade "$LOCK1_HOTPLUG"
+	cmp -s "$LOCK1_HOTPLUG_SRC" "$LOCK1_HOTPLUG" 2>/dev/null && return 0
+	run mkdir -p "$(dirname "$LOCK1_HOTPLUG")"
+	run cp "$LOCK1_HOTPLUG_SRC" "$LOCK1_HOTPLUG"
+}
+
+lock1_hook_remove() {
+	run rm -f "$LOCK1_HOTPLUG"
+	remove_line "$SYSUPGRADE_CONF" "$LOCK1_HOTPLUG"
+}
+
+# Add forwardings to the list that "lock 1 off" opens again (they were open, not by us).
+lock1_reopen_add() {
+	_r=$(gcfg_get protect.reopen)
+	[ "$_r" = none ] && _r=""
+	for s in "$@"; do
+		case " $_r " in *" $s "*) ;; *) _r="$_r $s" ;; esac
+	done
+	gcfg_set "protect.reopen=${_r# }"
+}
+
+# gpx protect enforce (hotplug, boot): close "->wan" forwardings the firmware opened again.
+lock1_enforce() {
+	lock1_wanted || return 0
+	mkdir "$LOCK1_MUTEX" 2>/dev/null || return 0
+	_fixed=""
+	for s in $(wan_forwardings); do
+		[ "$(uci -q get "firewall.$s.enabled")" = 0 ] && continue
+		run uci set "firewall.$s.enabled=0"
+		_fixed="$_fixed $s"
+	done
+	if [ -n "$_fixed" ]; then
+		run uci commit firewall
+		lock1_reopen_add $_fixed
+		run "$INITD/firewall" reload >/dev/null 2>&1
+		logger -t gpguard "lock 1 closed again (opened by firmware):$_fixed" 2>/dev/null
+	fi
+	rmdir "$LOCK1_MUTEX" 2>/dev/null
+	return 0
 }
 
 lock_usage() { die "$(t lk_usage)"; }

@@ -66,6 +66,11 @@ cmd_boot() {
 	sleep "${GPG_BOOT_DELAY:-30}"
 	noupdate_boot
 	lock_timer_pending && lock_timer_spawn
+	# the firmware may have opened lock 1 while booting (VPN server start); older setups get the hook
+	if lock1_wanted; then
+		lock1_hook_install
+		lock1_enforce
+	fi
 	if [ "$(gcfg_get link.enabled)" = 1 ]; then
 		# after an update the tunnel was started by the old init file: apply the new one
 		_act=start
@@ -88,6 +93,7 @@ dispatch_sub() { # $1 = module, $2 = action, rest = args
 	protect:lock1) lock_set 1 "$1" "$2" ;;
 	protect:lock2) lock_set 2 "$1" "$2" ;;
 	protect:timer) lock_timer_run ;;
+	protect:enforce) need_root; lock1_enforce ;;
 	test:up) kst_up ;;
 	test:run) kst_run ;;
 	test:down) kst_down ;;
