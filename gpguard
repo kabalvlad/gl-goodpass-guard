@@ -56,7 +56,9 @@ hub_refresh() {
 	_hb=$(command -v gpx-hub 2>/dev/null) || return 0
 	_new=$(sed -n 's/^HUB_VERSION="\(.*\)"/\1/p' "$GPG_ROOT/hub/gpx-hub")
 	_old=$(sed -n 's/^HUB_VERSION="\(.*\)"/\1/p' "$_hb" 2>/dev/null)
-	[ -n "$_new" ] && [ "$_new" != "$_old" ] || return 0
+	# the same version number can still be another build (e.g. a test branch): compare the file
+	[ -n "$_new" ] || return 0
+	cmp -s "$GPG_ROOT/hub/gpx-hub" "$_hb" && return 0
 	say "$(t gp_hub_upd "$_old" "$_new")"
 	sudo sh "$GPG_ROOT/hub/gpx-hub" --lang "$GPX_LANG_CUR" install || warn "$(t gp_hub_upd_fail)"
 }

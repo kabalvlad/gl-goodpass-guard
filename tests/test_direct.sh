@@ -44,7 +44,7 @@ test_lock3_opens_only_after_the_direct_flow_moves_and_exit_matches() {
 	ct_says 149.3.7.185 1050
 	out=$(gpg protect direct)
 	assert_contains "$out" "открыт — туннель напрямую к ноде 149.3.7.185 (выход 149.3.7.185 GE)"
-	grep -q "iptables -F KS_DIR" "$MOCK_LOG" || fail "chain not opened"
+	grep -q "iptables -w -F KS_DIR" "$MOCK_LOG" || fail "chain not opened"
 	assert_contains "$(gpg summary)" "lock3=open"
 }
 
@@ -59,11 +59,26 @@ test_lock3_closes_when_traffic_goes_through_goodpass_servers() {
 	: >"$MOCK_LOG"
 	assert_contains "$(gpg protect direct)" "замолчал"
 	assert_eq "$(d_state state)" closed
-	grep -q "iptables -A KS_DIR -j REJECT" "$MOCK_LOG" || fail "clients not cut"
+	grep -q "iptables -w -A KS_DIR -j REJECT" "$MOCK_LOG" || fail "clients not cut"
 	grep -q "logger -t gpguard lock 3: closed (stale)" "$MOCK_LOG" || fail "not logged"
 	# no direct flow at all
 	ct_says - 0 9000
 	assert_contains "$(gpg protect direct)" "нет прямого потока"
+}
+
+test_lock3_back_at_once_after_a_flow_was_not_seen() {
+	direct_seed
+	printf 'ip=149.3.7.185\nloc=GE\n' | trace_says mptun0
+	ct_says 149.3.7.185 1000; gpg protect direct >/dev/null
+	ct_says 149.3.7.185 1050; gpg protect direct >/dev/null
+	ct_says - 0
+	gpg protect direct >/dev/null
+	assert_eq "$(d_state state)" closed
+	assert_eq "$(grep -c 'sleep 1' "$MOCK_LOG")" 2 "a missing flow is read 3 times"
+	assert_eq "$(d_state peer)" 149.3.7.185 "the last node is kept"
+	ct_says 149.3.7.185 1100
+	gpg protect direct >/dev/null
+	assert_eq "$(d_state state)" open "no extra round after the flow is back"
 }
 
 test_lock3_stays_closed_when_exit_is_not_the_node() {
@@ -116,6 +131,17 @@ test_lock3_refused_on_a_node() {
 	echo primary >"$MOCK_OUT/mptun_tools"
 	gpg -y protect lock3 on >/dev/null 2>&1 && fail "lock 3 must be refused on a node"
 	assert_eq "$(uci_get gpguard.protect.lock3)" ""
+}
+
+test_lock3_watcher_leaves_firewall_alone_when_already_right() {
+	direct_seed
+	printf -- '-P FORWARD DROP\n-N KS_DIR\n-A FORWARD -i wgserver -j KS_DIR\n-A FORWARD -i br-+ -j KS_DIR\n-A KS_DIR -o br-+ -j RETURN\n-A KS_DIR -o wgserver -j RETURN\n-A KS_DIR -j REJECT\n' \
+		>"$MOCK_OUT/$(mock_key iptables -w -S)"
+	ct_says - 0
+	: >"$MOCK_LOG"
+	gpg protect direct >/dev/null
+	grep -q "iptables -w -[FAI]" "$MOCK_LOG" && fail "closed chain rewritten: $(grep iptables "$MOCK_LOG")"
+	return 0
 }
 
 test_rules_file_lock3_closed_unless_watcher_says_open() {

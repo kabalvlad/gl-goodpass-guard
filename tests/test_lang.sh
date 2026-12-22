@@ -133,9 +133,16 @@ test_update_refreshes_old_hub_copy() {
 }
 
 test_update_leaves_current_hub_alone() {
-	sed -n '1,10p' "$REPO/hub/gpx-hub" >"$SB/bin/gpx-hub"
+	cp "$REPO/hub/gpx-hub" "$SB/bin/gpx-hub"
 	chmod +x "$SB/bin/gpx-hub"
 	gpg update >/dev/null 2>&1
 	grep -q "^sudo sh .*gpx-hub.* install" "$MOCK_LOG" && fail "refreshed a current hub"
 	return 0
+}
+
+test_update_refreshes_another_build_with_the_same_version() {
+	sed -n '1,10p' "$REPO/hub/gpx-hub" >"$SB/bin/gpx-hub" # same HUB_VERSION, other file
+	chmod +x "$SB/bin/gpx-hub"
+	gpg update >/dev/null 2>&1
+	grep -q "^sudo sh .*gpx-hub.* install" "$MOCK_LOG" || fail "a test build was left in place"
 }

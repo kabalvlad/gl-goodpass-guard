@@ -79,19 +79,27 @@ direct_probe() {
 }
 
 # Put the firewall in line with STATE (open | closed). Only when lock 3 is on.
+# -w: wait for the xtables lock (the firewall may be reloading) instead of failing;
+# the rules are read once and changed only when they differ (every DIRECT_STEP s).
 direct_fw() {
 	[ "$(lock3_state)" = on ] || return 0
-	iptables -N KS_DIR 2>/dev/null
-	if [ "$1" = open ]; then
-		iptables -F KS_DIR
-	elif ! iptables -S KS_DIR 2>/dev/null | grep -q REJECT; then
-		iptables -F KS_DIR
-		iptables -A KS_DIR -o br-+ -j RETURN
-		iptables -A KS_DIR -o wgserver -j RETURN
-		iptables -A KS_DIR -j REJECT
+	_rules=$(iptables -w -S 2>/dev/null)
+	_jumps=$(printf '%s\n' "$_rules" | grep -c -e '^-A FORWARD -i br-+ -j KS_DIR$' -e '^-A FORWARD -i wgserver -j KS_DIR$')
+	_shut=0
+	printf '%s\n' "$_rules" | grep -q '^-A KS_DIR -j REJECT$' && _shut=1
+	if printf '%s\n' "$_rules" | grep -q '^-N KS_DIR$' && [ "$_jumps" -ge 2 ]; then
+		[ "$1" = open ] && [ "$_shut" = 0 ] && return 0
+		[ "$1" = closed ] && [ "$_shut" = 1 ] && return 0
+	fi
+	iptables -w -N KS_DIR 2>/dev/null
+	iptables -w -F KS_DIR
+	if [ "$1" != open ]; then
+		iptables -w -A KS_DIR -o br-+ -j RETURN
+		iptables -w -A KS_DIR -o wgserver -j RETURN
+		iptables -w -A KS_DIR -j REJECT
 	fi
 	for _i in br-+ wgserver; do
-		iptables -C FORWARD -i "$_i" -j KS_DIR 2>/dev/null || iptables -I FORWARD 1 -i "$_i" -j KS_DIR
+		iptables -w -C FORWARD -i "$_i" -j KS_DIR 2>/dev/null || iptables -w -I FORWARD 1 -i "$_i" -j KS_DIR
 	done
 }
 
@@ -115,8 +123,14 @@ direct_step() {
 		DS_REASON=notun
 	else
 		direct_probe
-		# shellcheck disable=SC2046 # three words: peer, packets, server packets
-		set -- $(direct_flow)
+		# /proc/net/nf_conntrack is not read atomically: a line may be skipped while the
+		# table changes. A missing flow is read again before it counts.
+		for _try in 1 2 3; do
+			# shellcheck disable=SC2046 # three words: peer, packets, server packets
+			set -- $(direct_flow)
+			[ "${1:--}" != - ] && break
+			[ "$_try" = 3 ] || sleep 1
+		done
 		_peer=${1:--} _in=${2:-0}
 		if [ "$_peer" = - ]; then DS_REASON=noflow
 		elif [ "$_peer" != "$_ppeer" ]; then DS_REASON=new
@@ -136,6 +150,8 @@ direct_step() {
 		fi
 	fi
 	[ "$DS_STATE" = "$_pst" ] || _since=$_now
+	# no flow seen: remember the last node, so its return is checked at once (no "new" round)
+	if [ "$_peer" = - ] && [ -n "$_ppeer" ] && [ "$_ppeer" != - ]; then _peer=$_ppeer _in=${_pin:-0}; fi
 	direct_save "$DS_STATE" "$DS_REASON" "$_peer" "$_in" "${_ex:--}" "$_chk" "${_since:-$_now}"
 	direct_fw "$DS_STATE"
 	if [ "$DS_STATE" != "$_pst" ]; then
