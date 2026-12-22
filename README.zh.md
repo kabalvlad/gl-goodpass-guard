@@ -51,7 +51,7 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guar
 
 | 菜单项 | 功能 |
 |---|---|
-| 1. 防护 | 锁 1：禁止 lan→wan 直连。锁 2（`KS_FWD`）：“只能走隧道”，即使锁 1 被打开也依然有效。DNS 锁，关闭 IPv6 和 UPnP。两把锁可**分别**开关 — 可将一把关闭 N 分钟来测试另一把，到时自动恢复。提供检查、“虚拟客户端”实时测试、各设备流量统计（隧道 / 绕行） |
+| 1. 防护 | 锁 1：禁止 lan→wan 直连。锁 2（`KS_FWD`）：“只能走隧道”，即使锁 1 被打开也依然有效。DNS 锁，关闭 IPv6 和 UPnP。锁 3（`KS_DIR`，可选）：仅当隧道**直连节点**时客户端才有网络；若 GoodPass 通过其服务器中转流量、节点消失或更换 IP — 全部关闭（路由器启动后保持关闭，直到守护程序确认直连）。各把锁可**分别**开关 — 可将一把关闭 N 分钟来测试另一把，到时自动恢复。提供检查、“虚拟客户端”实时测试、各设备流量统计（隧道 / 绕行） |
 | 2. 更新 | 未经你允许，路由器不检查也不下载更新。GoodCloud 照常工作 |
 | 3. 角色 | 将 MT3000 设为 GoodPass 节点（固件 4.11.1 默认不允许）或客户端，可回滚 |
 | 4. SSH 访问 | 通往中转服务器的常驻隧道。连接只需复制粘贴两次 |
@@ -110,14 +110,14 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guar
 **路由器状态。** 服务器（VPS 或“本机”）每 5 分钟查询一次路由器（cron，`/etc/cron.d/gpx-hub`），并在列表中显示：
 
 ```
-#   名称              端口   连接       GP  锁1 锁2 更新 延迟
+#   名称              端口   连接       GP  锁1 锁2 更新 延迟     版本    出口
 1   tbcl              2223   ✓ online   ✓   ✓   ✓   ✓    38 毫秒
 2   lecmin            2224   ✓ online   ✓   ✓   ✗   ✓    52 毫秒
 3   dmitri            2225   ✓ online   无密钥：第 8 项或 gpx-hub key dmitri
 路由器状态：3 分钟前（服务器每 5 分钟查询一次）
 ```
 
-GP — GoodPass 隧道，锁1/锁2 — 两把锁，更新 — 禁止更新，延迟 — 路由器到服务器。第 9 项立即查询。电脑从服务器获取同样的状态，自身不在后台运行任何程序。
+GP — GoodPass 隧道，锁1/锁2 — 两把锁，锁3 — 锁 3（`✓` 直连，`⊘` 已关闭 — 客户端无网络，`-` 未开启），更新 — 禁止更新，延迟 — 路由器到服务器。出口 — 路由器后面的设备上网时使用的 IP 和国家：节点显示自己的公网 IP，客户端显示其 GoodPass 隧道出口的 IP（即其节点的 IP），由此可见每个客户端经过哪个节点。路由器向 `1.1.1.1/cdn-cgi/trace`（Cloudflare）查询；路由器需要 gpx 0.7.5 或更新版本。立即查询：服务器第 9 项，电脑上按 **o**（`gpx poll`）。电脑第 2 项还显示“本机IP” — 路由器在其运营商处的公网 IP。电脑从服务器获取同样的状态，自身不在后台运行任何程序。
 
 **所有设备的密钥 — 一键完成。** 每台设备只保存自己的密钥，私钥不会被复制，因此丢失一台设备不会让其他设备的访问失守。服务器保存一份包含你所有设备公钥的列表。
 - 服务器：`gpx-hub` → **s** 用自己的密钥把列表中的所有密钥写入每台路由器，无需密码。
@@ -138,9 +138,10 @@ GP — GoodPass 隧道，锁1/锁2 — 两把锁，更新 — 禁止更新，延
 
 ```text
 gpx | gpx device [router|pc|server] | help | version | update [版本]
-电脑：    gpx routers [--full] | connect 名称 | net-check | key [名称|all] | update-routers [名称|all] | sync | direct | reboot-routers [名称|all]
+电脑：    gpx routers [--full] | connect 名称 | net-check | key [名称|all] | update-routers [名称|all] | poll | sync | direct | reboot-routers [名称|all]
 路由器：  gpx status | check | summary | protect on|off|status | test up|run|down|clients
-          gpx protect lock1|lock2 on|off [分钟]   （off 10 = 关闭 10 分钟）
+          gpx protect lock1|lock2|lock3 on|off [分钟]   （off 10 = 关闭 10 分钟）
+          gpx protect direct            锁 3：立即检查与节点的直连
           gpx noupdate on|off|status | role status|node|client|restore
           gpx link request 名称 服务器[:端口] | answer 'GPX-OK ...' | on | off | status
 服务器：  gpx-hub list | add 'GPX-JOIN ...' | ssh 名称 | remove 名称 | import 名称 端口 | init

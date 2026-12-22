@@ -211,13 +211,14 @@ test_hub_poll_and_list_show_states() {
 	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
 	hub add "GPX-JOIN v1 minsk ssh-ed25519 ${KB}X" >/dev/null
 	hub_online
-	echo 'model=mt3000 fw=4.11.1 role=secondary protect=only1 noupdate=on gp=up lock1=on lock2=off ping=37' \
+	echo 'model=mt3000 fw=4.11.1 role=secondary protect=only1 noupdate=on gp=up lock1=on lock2=off ping=37 ver=0.7.5 exit=149.3.7.185/GE wan=1.2.3.4/BY' \
 		>"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 gpx summary --ping hub.example.org)"
 	hub poll
 	grep -q "^tbilisi	[0-9]*	[0-9]*	model=mt3000" "$HUB_STATE" || fail "state not written: $(cat "$HUB_STATE")"
 	out=$(hub list)
-	assert_contains "$out" "GP  З1  З2  ОБН  ПИНГ"
-	assert_contains "$out" "✓ online   ✓   ✓   ✗   ✓    37 мс"
+	assert_contains "$out" "GP  З1  З2  З3  ОБН  ПИНГ"
+	assert_contains "$out" "GP  З1  З2  З3  ОБН  ПИНГ     ВЕРСИЯ  ВЫХОД"
+	assert_contains "$out" "✓ online   ✓   ✓   ✗   -   ✓    37 мс    0.7.5   149.3.7.185 GE"
 	assert_contains "$out" "✗ offline"
 	assert_contains "$out" "мин назад"
 	out=$(hub status)
@@ -324,7 +325,7 @@ test_hub_list_shows_version_and_node_cell() {
 	mkdir -p "$(dirname "$HUB_STATE")"
 	printf 'tbilisi\t%s\t9\tmodel=mt3000 role=primary protect=node noupdate=on gp=up lock1=on lock2=on ping=12 ver=0.7.1\n' "$(date +%s)" >"$HUB_STATE"
 	out=$(hub list)
-	assert_contains "$out" "✓ online   ✓   нода    ✓    12 мс    0.7.1"
+	assert_contains "$out" "✓ online   ✓   нода        ✓    12 мс    0.7.1"
 	printf 'tbilisi\t%s\t9\tmodel=mt3000 role=secondary protect=on noupdate=on\n' "$(date +%s)" >"$HUB_STATE"
 	assert_contains "$(hub list)" "<0.7.1"
 }

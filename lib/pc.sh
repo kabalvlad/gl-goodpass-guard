@@ -160,6 +160,10 @@ pc_status_all() {
 	done
 }
 
+# "149.3.7.185/GE" -> "149.3.7.185 GE"; gpx before 0.7.5 sends no exit= at all
+exit_label() { case "$1" in "" | -) printf '%s' '-' ;; *) printf '%s' "$1" | tr '/' ' ' ;; esac; }
+# lock 3: open = direct to the node, closed = clients cut off, off / older gpx = "-"
+mark3() { case "$1" in open) printf '✓' ;; closed) printf '⊘' ;; *) printf '%s' '-' ;; esac; }
 mark() { case "$1" in on | up) printf '✓' ;; off | down) printf '✗' ;; partial) printf '!' ;; *) printf '%s' "${1:--}" ;; esac; }
 
 # GP L1 L2 UPD PING cells (same as gpx-hub list)
@@ -172,20 +176,22 @@ status_cells() { # SUMMARY NAME [noping]
 	_pr=$(sum_get protect "$1") _l1=$(sum_get lock1 "$1") _l2=$(sum_get lock2 "$1")
 	[ -n "$_l1" ] || { _l1=$_pr; _l2=$_pr; }
 	if [ "$_pr" = node ]; then
-		_lk=$(pad "$(t st_node)" 8) # a node needs no locks: one cell over both columns
+		_lk=$(pad "$(t st_node)" 12) # a node needs no locks: one cell over the lock columns
 	else
-		_lk="$(pad "$(mark "$_l1")" 4)$(pad "$(mark "$_l2")" 4)"
+		_lk="$(pad "$(mark "$_l1")" 4)$(pad "$(mark "$_l2")" 4)$(pad "$(mark3 "$(sum_get lock3 "$1")")" 4)"
 	fi
 	_pg=$(sum_get ping "$1")
 	case "$_pg" in "" | -) _pg=- ;; *) _pg=$(t st_ms "$_pg") ;; esac
 	_v=$(sum_get ver "$1") # gpx before 0.7.1 does not send its version
 	if [ "$3" = noping ]; then
-		printf '%s%s%s%s' "$(pad "$(mark "$(sum_get gp "$1")")" 4)" "$_lk" \
-			"$(pad "$(mark "$(sum_get noupdate "$1")")" 5)" "${_v:-<0.7.1}"
+		printf '%s%s%s%s%s' "$(pad "$(mark "$(sum_get gp "$1")")" 4)" "$_lk" \
+			"$(pad "$(mark "$(sum_get noupdate "$1")")" 5)" "$(pad "${_v:-<0.7.1}" 8)" \
+			"$(exit_label "$(sum_get exit "$1")")"
 		return
 	fi
-	printf '%s%s%s%s%s' "$(pad "$(mark "$(sum_get gp "$1")")" 4)" "$_lk" \
-		"$(pad "$(mark "$(sum_get noupdate "$1")")" 5)" "$(pad "$_pg" 9)" "${_v:-<0.7.1}"
+	printf '%s%s%s%s%s%s' "$(pad "$(mark "$(sum_get gp "$1")")" 4)" "$_lk" \
+		"$(pad "$(mark "$(sum_get noupdate "$1")")" 5)" "$(pad "$_pg" 9)" "$(pad "${_v:-<0.7.1}" 8)" \
+		"$(exit_label "$(sum_get exit "$1")")"
 }
 
 # cells for NAME from the hub cache (preferred hub first); empty when the hub has none
@@ -244,6 +250,20 @@ pc_list() {
 	pc_status_note "$_sts"
 }
 
+# Ask the hub(s) to poll every router now (same as their 5-minute cron run).
+pc_poll() {
+	_hubs=$(pc_hubs)
+	[ -n "$_hubs" ] || die "$(t pc_24)"
+	say "$(t st_polling)"
+	for _h in $_hubs; do
+		if pc_hub "$_h" nosudo poll </dev/null >/dev/null 2>&1; then
+			ok "$(pc_hub_short "$_h")"
+		else
+			warn "$(t st_poll_fail "$(pc_hub_short "$_h")")"
+		fi
+	done
+}
+
 # "Versions: this PC gpx X · PC server gpx-hub Y · VPS gpx-hub Z"
 pc_versions() { # STATUS-LINES
 	_v=""
@@ -267,7 +287,7 @@ pc_table() {
 	[ -n "$(pc_hubs)" ] || { say "$(t pc_10)"; return 0; }
 	_nodes=$(pc_nodes)
 	[ -n "$_nodes" ] || { say "$(t pc_11)"; return 0; }
-	say "$(pad "#" 4)$(pad "$(t col_router)" 17)$(pad "$(t col_link)" 11)$(pad "$(t st_head)" 26)$(pad "$(t col_role)" 9)$(t col_fw)"
+	say "$(pad "#" 4)$(pad "$(t col_router)" 17)$(pad "$(t col_link)" 11)$(pad "$(t st_head)" 59)$(pad "$(t col_role)" 9)$(pad "$(t col_fw)" 10)$(t col_wan)"
 	_i=0
 	printf '%s\n' "$_nodes" | while IFS="$PC_TAB" read -r _n _p _s _h; do
 		_i=$((_i + 1))
@@ -283,7 +303,7 @@ pc_table() {
 			say "$(t pc_13 "$(pad "$_i" 4)" "$(pad "$_n" 17)" "$(pad "$_lk" 11)")"
 			continue
 		fi
-		say "$(pad "$_i" 4)$(pad "$_n" 17)$(pad "$_lk" 11)$(pad "$(status_cells "$_sum" "$_n")" 26)$(pad "$(sum_label role "$(sum_get role "$_sum")")" 9)$(sum_get fw "$_sum")"
+		say "$(pad "$_i" 4)$(pad "$_n" 17)$(pad "$_lk" 11)$(pad "$(status_cells "$_sum" "$_n")" 59)$(pad "$(sum_label role "$(sum_get role "$_sum")")" 9)$(pad "$(sum_get fw "$_sum")" 10)$(exit_label "$(sum_get wan "$_sum")")"
 	done
 }
 
@@ -786,6 +806,7 @@ menu_pc() {
 		say "$(t sy_item_pc)"
 		say "$(t dp_item)"
 		say "$(t rb_item)"
+		say "$(t st_item_pc)"
 		say "$(t pc_104)"
 		say "$(t lang_item l)"
 		say ""
@@ -805,6 +826,7 @@ menu_pc() {
 		p | P) printf '%s' "$(t key_which_pc)"; read -r _r || _r=""; ui_do pc_add_direct "${_r:-all}" ;;
 		r | R) printf '%s' "$(t key_which_pc)"; read -r _r || _r=""; ui_do pc_reboot_routers "${_r:-all}" ;;
 		u | U) printf '%s' "$(t key_which_pc)"; read -r _r || _r=""; ui_do pc_update_routers "${_r:-all}" ;;
+		o | O) ui_do pc_poll ;;
 		d | D) menu_switch_device; [ "$GPX_SWITCH" = 1 ] && return 0 ;;
 		l | L) lang_choose ;;
 		h | H | '?') ui_do help_pc ;;

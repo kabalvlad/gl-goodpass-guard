@@ -128,7 +128,7 @@ test_pc_table_shows_router_states() {
 		>"$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 gpx summary --ping hub.example.org)"
 	out=$(gpg routers --full)
 	assert_contains "$out" "tbilisi"
-	assert_contains "$out" "✓   ✓   ✗   ✓    42 мс"
+	assert_contains "$out" "✓   ✓   ✗   -   ✓    42 мс"
 	assert_contains "$out" "клиент"
 	assert_contains "$out" "4.11.1"
 	assert_contains "$out" "minsk"
@@ -197,7 +197,7 @@ test_pc_both_lists_every_path() {
 	printf 'tbilisi\t2301\tonline\n' | vps_says gpx-hub list --raw
 	out=$(printf 'q\n' | gpg)
 	assert_contains "$out" "этот ПК (белый IP hub.example.org:2222) + VPS me@vps.example.org:22"
-	assert_contains "$out" "РОУТЕР         ПК           VPS          GP  З1  З2  ОБН  ВЕРСИЯ"
+	assert_contains "$out" "РОУТЕР         ПК           VPS          GP  З1  З2  З3  ОБН  ВЕРСИЯ"
 	assert_contains "$out" "tbilisi        ✗            ✓"
 }
 
@@ -209,11 +209,25 @@ test_pc_both_one_line_per_router_with_ping_per_path() {
 	printf '@hubver\t0.7.4\ntbilisi\t1\t500\tmodel=x role=secondary protect=on noupdate=on gp=up lock1=on lock2=on ping=49 ver=0.7.4\n' \
 		>"$MOCK_OUT/$(mock_key ssh -o BatchMode=yes -o ConnectTimeout=8 -p 22 me@vps.example.org gpx-hub status)"
 	mkdir -p "$(dirname "$HUB_STATE")"
-	printf 'tbilisi\t%s\t30\tmodel=x role=secondary protect=on noupdate=on gp=up lock1=on lock2=off ping=3 ver=0.7.4\n' "$(date +%s)" >"$HUB_STATE"
+	printf 'tbilisi\t%s\t30\tmodel=x role=secondary protect=on noupdate=on gp=up lock1=on lock2=off ping=3 ver=0.7.5 exit=149.3.7.185/GE\n' "$(date +%s)" >"$HUB_STATE"
 	out=$(printf 'q\n' | gpg)
-	assert_contains "$out" "Версии: этот ПК gpx 0.7.4 · ПК gpx-hub 0.7.4 · VPS gpx-hub 0.7.4"
-	assert_contains "$out" "tbilisi        ✓ 3 мс       ✓ 49 мс      ✓   ✓   ✗   ✓    0.7.4"
+	assert_contains "$out" "Версии: этот ПК gpx 0.8.0 · ПК gpx-hub 0.8.0 · VPS gpx-hub 0.7.4"
+	assert_contains "$out" "ОБН  ВЕРСИЯ  ВЫХОД"
+	assert_contains "$out" "tbilisi        ✓ 3 мс       ✓ 49 мс      ✓   ✓   ✗   -   ✓    0.7.5   149.3.7.185 GE"
 	[ "$(printf '%s\n' "$out" | grep -c tbilisi)" = 1 ] || fail "router must take one line"
+}
+
+test_pc_poll_asks_every_hub_and_shows_fresh_list() {
+	pc_mode_both
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB2" >/dev/null
+	out=$(printf 'o\n\nq\n' | gpg)
+	assert_contains "$out" "o) Опросить роутеры сейчас"
+	assert_contains "$out" "Опрашиваю роутеры..."
+	grep -q "me@vps.example.org gpx-hub poll" "$MOCK_LOG" || fail "VPS was not asked to poll"
+	echo 1 >"$MOCK_OUT/$(mock_key ssh -o ConnectTimeout=10 -p 22 me@vps.example.org gpx-hub poll).rc"
+	out=$(gpg poll)
+	assert_contains "$out" "сервер VPS не ответил"
+	assert_contains "$out" "OK    ПК"
 }
 
 test_pc_direct_hosts_skip_the_gpx_block() {
@@ -262,7 +276,7 @@ test_pc_both_uses_the_online_path() {
 		>"$MOCK_OUT/$(mock_key ssh -J me@vps.example.org:22 -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2301 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 gpx summary --ping vps.example.org)"
 	out=$(gpg routers --full)
 	assert_contains "$out" "✓ VPS"
-	assert_contains "$out" "-   ✓   ✓   ✓    -" "old router gpx: locks taken from protect="
+	assert_contains "$out" "-   ✓   ✓   -   ✓    -" "old router gpx: locks taken from protect="
 }
 
 test_pc_both_add_router_gives_one_line_for_two_hubs() {
@@ -340,8 +354,8 @@ test_pc_main_screen_shows_hub_status() {
 	mkdir -p "$(dirname "$HUB_STATE")"
 	printf 'tbilisi\t%s\t900\tmodel=mt3000 role=secondary protect=on noupdate=off gp=down lock1=on lock2=on ping=-\n' "$(date +%s)" >"$HUB_STATE"
 	out=$(printf 'q\n' | gpg)
-	assert_contains "$out" "GP  З1  З2  ОБН  ПИНГ"
-	assert_contains "$out" "✓ online   ✗   ✓   ✓   ✗    -"
+	assert_contains "$out" "GP  З1  З2  З3  ОБН  ПИНГ"
+	assert_contains "$out" "✓ online   ✗   ✓   ✓   -   ✗    -"
 	assert_contains "$out" "0 мин назад"
 }
 

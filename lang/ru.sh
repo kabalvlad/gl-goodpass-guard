@@ -47,6 +47,7 @@ M_mn_25='1. Защита (kill switch)   %s'
 M_lk_m6='  6) Живой тест: виртуальный клиент (выключите GoodPass -> должно быть НЕТ ИНТЕРНЕТА)'
 M_lk_m7='  7) Убрать виртуального клиента'
 M_lk_m8='  8) Трафик реальных устройств за 60 с: туннель / в обход'
+M_lk_m9='  9) Замок 3 (только напрямую к ноде): включить / выключить'
 M_mn_32='  0) Назад'
 M_mn_33='2. Запрет обновлений   %s'
 M_mn_34='  1) Проверить (адрес, ping, https)'
@@ -338,7 +339,7 @@ M_pc_txt_1='Компьютер пользователя
 Подключения из ~/.ssh/config (например router, router2): пункт 9 и проверка в пункте 3.
 Туннель без имени (подключён вручную до gpx) виден как port-NNNN: пункт 7 даёт ему имя.
 
-Команды: gpx connect ИМЯ | gpx key [ИМЯ|all] | gpx update-routers [ИМЯ|all] | gpx sync | gpx direct [ИМЯ|all] | gpx reboot-routers [ИМЯ|all] [-y] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+Команды: gpx connect ИМЯ | gpx key [ИМЯ|all] | gpx update-routers [ИМЯ|all] | gpx poll | gpx sync | gpx direct [ИМЯ|all] | gpx reboot-routers [ИМЯ|all] [-y] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx — защита роутера GL.iNet + GoodPass
 
   gpx                          меню (первый запуск: язык, затем роутер / компьютер / сервер)
@@ -355,7 +356,7 @@ M_gp_txt_1='gpx — защита роутера GL.iNet + GoodPass
   gpx check                    проверка kill switch (код выхода 1, если есть FAIL)
 
   gpx protect on|off|status    kill switch: замки 1 и 2, DNS-замок, IPv6, UPnP
-  gpx protect lock1|lock2 on|off [мин]   один замок; off 10 = выключить на 10 минут
+  gpx protect lock1|lock2|lock3 on|off [мин]   один замок; off 10 = выключить на 10 минут
   gpx test up|run|down         живой тест виртуальным клиентом
   gpx test clients [сек]       трафик реальных устройств: туннель / в обход
 
@@ -498,6 +499,7 @@ M_col_protect='ЗАЩИТА'
 M_col_updates='ОБНОВЛЕНИЯ'
 M_col_role='РОЛЬ'
 M_col_fw='ПРОШИВКА'
+M_col_wan='СВОЙ IP'
 M_hub_auto_on='автозапуск sshd после перезагрузки: включён (%s) — роутеры переподключатся сами'
 M_hub_auto_enabled='автозапуск sshd после перезагрузки: был выключен, теперь включён'
 M_hub_auto_fail='ВНИМАНИЕ: не удалось включить автозапуск sshd — после перезагрузки роутеры не подключатся (sudo systemctl enable ssh)'
@@ -523,7 +525,7 @@ M_key_use_pass='Вхожу по паролю.'
 M_key_which='Имя роутера (all — все)'
 M_key_which_pc='Имя роутера (Enter — все): '
 M_hub_key_item='  8) Вход без пароля: поставить ключ на роутер(ы)'
-M_st_head='GP  З1  З2  ОБН  ПИНГ     ВЕРСИЯ'
+M_st_head='GP  З1  З2  З3  ОБН  ПИНГ     ВЕРСИЯ  ВЫХОД'
 M_st_nokey='нет ключа: пункт 8 или gpx-hub key %s'
 M_st_nokey_pc='нет ключа на сервере: там gpx-hub key %s'
 M_st_noanswer='gpx не ответил (старая версия? на роутере: gpx update)'
@@ -538,7 +540,29 @@ M_st_cron_on='опрос роутеров каждые 5 мин: включён 
 M_st_cron_none='cron не найден: добавьте опрос сами — */5 * * * * %s poll'
 M_st_item='  9) Обновить статус роутеров сейчас'
 M_st_polling='Опрашиваю роутеры...'
-M_lk_usage='использование: gpx protect lock1|lock2 on|off [минуты]'
+M_st_item_pc='  o) Опросить роутеры сейчас (статус, пинг, выход)'
+M_st_poll_fail='сервер %s не ответил — статус там прежний'
+M_lk_usage='использование: gpx protect lock1|lock2|lock3 on|off [минуты]'
+M_l3_wait='клиенты без интернета, пока сторож не увидит прямую связь с нодой (обычно 5–15 с)'
+M_l3_need_on='замок 3 не включён: gpx protect lock3 on'
+M_l3_off_note='Выключаю замок 3: клиенты пойдут в интернет и тогда, когда GoodPass гонит трафик через свои серверы, а не напрямую к ноде. Замки 1 и 2 это не трогает.'
+M_l3_now_open='сейчас: открыт — туннель напрямую к ноде %s (выход %s)'
+M_l3_now_closed='сейчас: ЗАКРЫТ, у клиентов нет интернета — %s'
+M_l3_r_ok='связь прямая'
+M_l3_r_notun='туннель GoodPass не поднят'
+M_l3_r_noct='ядро не отдаёт таблицу соединений (conntrack)'
+M_l3_r_noflow='нет прямого потока к ноде (трафик через серверы GoodPass или ноды нет)'
+M_l3_r_new='вижу новый поток к ноде, проверяю (несколько секунд)'
+M_l3_r_stale='прямой поток к ноде замолчал (трафик пошёл через серверы GoodPass?)'
+M_l3_r_exit='выходной IP не совпадает с IP ноды, к которой идёт поток'
+M_l3_r_noexit='не удалось узнать выходной IP через туннель — открою, когда получится'
+M_l3_r_start='сторож ещё не проверял (старт)'
+M_l3_fw_ok='замок 3: правило KS_DIR загружено'
+M_l3_fw_bad='замок 3: правило KS_DIR НЕ загружено (gpx protect lock3 on)'
+M_l3_svc_ok='замок 3: сторож gpguard-direct установлен'
+M_l3_svc_bad='замок 3: сторож gpguard-direct НЕ установлен (gpx protect lock3 on)'
+M_l3_qs_open='вкл, связь прямая'
+M_l3_qs_closed='вкл, ЗАКРЫТ — нет прямой связи'
 M_lk_now_on='замок %s включён'
 M_lk_now_off='замок %s выключен'
 M_lk_legacy2='замок 2 прописан ещё и в %s (старая ручная настройка) — выключение не удержится. Уберите оттуда строки KS_FWD.'
@@ -559,6 +583,7 @@ M_lk_down='НЕ работает'
 M_lk_row_t='   Туннель GoodPass (mptun0):          %s'
 M_lk_row_1='   Замок 1 — нет пути LAN → WAN:       %s'
 M_lk_row_2='   Замок 2 — KS_FWD, только в туннель: %s'
+M_lk_row_3='   Замок 3 — только напрямую к ноде:   %s'
 M_lk_row_b='   DNS через GoodPass · IPv6 · UPnP:   %s'
 M_lk_m1='  1) Подробная проверка'
 M_lk_m2='  2) Замок 1: включить / выключить'
@@ -610,5 +635,5 @@ M_ln_full='у роутера уже два сервера (link и link2) — т
 M_ln_added='сервер %s добавлен, прежние туннели не перезапускались'
 M_pv_line='  Версии: этот ПК gpx %s%s'
 M_pv_hub='%s gpx-hub %s'
-M_st_head_both='GP  З1  З2  ОБН  ВЕРСИЯ'
+M_st_head_both='GP  З1  З2  З3  ОБН  ВЕРСИЯ  ВЫХОД'
 M_ln_add_off='туннели выключены (gpx link off) — сначала gpx link on'

@@ -51,7 +51,7 @@ Después basta con ejecutar `gpx`. El tipo se cambia desde el menú o con `gpx d
 
 | Opción | Qué hace |
 |---|---|
-| 1. Protección | Candado 1: sin salida directa lan→wan. Candado 2 (`KS_FWD`): «solo por el túnel», funciona aunque se abra el candado 1. Candado DNS, IPv6 y UPnP desactivados. Los candados se activan y desactivan **por separado** — desactive uno N minutos para probar el otro y vuelve solo. Comprobación, prueba en vivo con un «cliente virtual», tráfico por dispositivo (túnel / directo) |
+| 1. Protección | Candado 1: sin salida directa lan→wan. Candado 2 (`KS_FWD`): «solo por el túnel», funciona aunque se abra el candado 1. Candado DNS, IPv6 y UPnP desactivados. Candado 3 (`KS_DIR`, opcional): los clientes tienen internet solo mientras el túnel va **directo al nodo**; si GoodPass reenvía el tráfico por sus servidores, el nodo desaparece o cambia de IP — todo cerrado (cerrado tras arrancar el router hasta que el vigilante vea el enlace directo). Los candados se activan y desactivan **por separado** — desactive uno N minutos para probar el otro y vuelve solo. Comprobación, prueba en vivo con un «cliente virtual», tráfico por dispositivo (túnel / directo) |
 | 2. Actualizaciones | El router no busca ni descarga actualizaciones si tú no lo pides. GoodCloud sigue funcionando |
 | 3. Rol | Convertir un MT3000 en nodo GoodPass (el firmware 4.11.1 no lo permite) o en cliente, con reversión |
 | 4. Acceso SSH | Túnel permanente al servidor intermedio. Conectar requiere copiar y pegar dos veces |
@@ -110,14 +110,14 @@ Por eso `ssh NOMBRE` funciona también sin gpx. El acceso con contraseña al rou
 **Estado de los routers.** El servidor (VPS o «este PC») consulta los routers cada 5 minutos (cron, `/etc/cron.d/gpx-hub`) y lo muestra en la lista:
 
 ```
-#   NOMBRE            PUERTO CONEXIÓN   GP  C1  C2  ACT  PING
+#   NOMBRE            PUERTO CONEXIÓN   GP  C1  C2  ACT  PING     VERSIÓN SALIDA
 1   tbcl              2223   ✓ online   ✓   ✓   ✓   ✓    38 ms
 2   lecmin            2224   ✓ online   ✓   ✓   ✗   ✓    52 ms
 3   dmitri            2225   ✓ online   sin clave: opción 8 o gpx-hub key dmitri
 estado de routers: hace 3 min (el servidor consulta cada 5 min)
 ```
 
-GP — túnel GoodPass, C1/C2 — candados, ACT — actualizaciones bloqueadas, PING — del router al servidor. La opción 9 consulta al momento. El ordenador toma el mismo estado del servidor y no ejecuta nada en segundo plano.
+GP — túnel GoodPass, C1/C2 — candados, C3 — candado 3 (`✓` enlace directo, `⊘` cerrado — los clientes no tienen internet, `-` desactivado), ACT — actualizaciones bloqueadas, PING — del router al servidor. SALIDA — la IP y el país con los que salen a internet los dispositivos detrás del router: un nodo muestra su propia IP pública, un cliente la IP al final de su túnel GoodPass (es decir, la de su nodo), así se ve por qué nodo va cada cliente. El router consulta `1.1.1.1/cdn-cgi/trace` (Cloudflare); hace falta gpx 0.7.5 o más reciente en los routers. Consultar al momento: opción 9 en el servidor, **o** en el ordenador (`gpx poll`). La opción 2 del ordenador muestra además IP PROPIA — la IP pública del router en su proveedor. El ordenador toma el mismo estado del servidor y no ejecuta nada en segundo plano.
 
 **Claves de todos los dispositivos — con un botón.** Cada dispositivo guarda su propia clave. Las claves privadas nunca se copian, así que perder un dispositivo no abre el acceso a los demás. El servidor guarda una lista con las claves públicas de todos sus dispositivos.
 - Servidor: `gpx-hub` → **s** pone todas las claves de la lista en cada router, con su propia clave y sin contraseñas.
@@ -138,9 +138,10 @@ GP — túnel GoodPass, C1/C2 — candados, ACT — actualizaciones bloqueadas, 
 
 ```text
 gpx | gpx device [router|pc|server] | help | version | update [versión]
-Ordenador: gpx routers [--full] | connect NOMBRE | net-check | key [NOMBRE|all] | update-routers [NOMBRE|all] | sync | direct | reboot-routers [NOMBRE|all]
+Ordenador: gpx routers [--full] | connect NOMBRE | net-check | key [NOMBRE|all] | update-routers [NOMBRE|all] | poll | sync | direct | reboot-routers [NOMBRE|all]
 Router:    gpx status | check | summary | protect on|off|status | test up|run|down|clients
-           gpx protect lock1|lock2 on|off [min]   (off 10 = desactivar 10 minutos)
+           gpx protect lock1|lock2|lock3 on|off [min]   (off 10 = desactivar 10 minutos)
+           gpx protect direct            candado 3: comprobar ahora el enlace directo al nodo
            gpx noupdate on|off|status | role status|node|client|restore
            gpx link request NOMBRE SERVIDOR[:PUERTO] | answer 'GPX-OK ...' | on | off | status
 Servidor:  gpx-hub list | add 'GPX-JOIN ...' | ssh NOMBRE | remove NOMBRE | import NOMBRE PUERTO | init

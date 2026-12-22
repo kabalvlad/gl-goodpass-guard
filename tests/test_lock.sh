@@ -122,6 +122,49 @@ test_summary_has_tunnel_locks_and_ping() {
 	assert_contains "$out" "ping=-"
 }
 
+# exit= / wan= : the IP and country the internet sees (Cloudflare trace)
+trace_says() { # "" | mptun0 ; stdin = trace answer
+	if [ -n "$1" ]; then
+		cat >"$MOCK_OUT/$(mock_key curl -s -m 6 --interface "$1" https://1.1.1.1/cdn-cgi/trace)"
+	else
+		cat >"$MOCK_OUT/$(mock_key curl -s -m 6 https://1.1.1.1/cdn-cgi/trace)"
+	fi
+}
+
+test_summary_client_exit_goes_through_the_tunnel() {
+	skip_on_busybox ip
+	seed_router
+	echo secondary >"$MOCK_OUT/mptun_tools"
+	echo '19: mptun0: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420' >"$MOCK_OUT/ip_link_show_mptun0"
+	printf 'fl=1\nip=146.158.16.144\nloc=BY\n' | trace_says
+	printf 'fl=1\r\nip=149.3.7.185\r\nloc=GE\r\n' | trace_says mptun0
+	out=$(gpg summary)
+	assert_contains "$out" "exit=149.3.7.185/GE wan=146.158.16.144/BY"
+}
+
+test_summary_node_exit_is_its_own_wan() {
+	skip_on_busybox ip
+	seed_router
+	echo primary >"$MOCK_OUT/mptun_tools"
+	printf 'ip=149.3.100.125\nloc=GE\n' | trace_says
+	out=$(gpg summary)
+	assert_contains "$out" "exit=149.3.100.125/GE wan=149.3.100.125/GE"
+	grep -q 'interface mptun0' "$MOCK_LOG" && fail "a node must not ask through mptun0"
+	return 0
+}
+
+test_summary_exit_unknown_when_tunnel_down_or_bad_answer() {
+	skip_on_busybox ip
+	seed_router
+	echo secondary >"$MOCK_OUT/mptun_tools"
+	echo '19: mptun0: <POINTOPOINT,NOARP> mtu 1420' >"$MOCK_OUT/ip_link_show_mptun0"
+	printf 'ip=1.2.3.4;reboot\nloc=<b>\n' | trace_says
+	out=$(gpg summary)
+	assert_contains "$out" "exit=- wan=-"
+	printf 'ip=1.2.3.4\n' | trace_says
+	assert_contains "$(gpg summary)" "wan=1.2.3.4/?"
+}
+
 test_menu_shows_both_locks() {
 	seed_router
 	gpg -y protect lock1 on >/dev/null

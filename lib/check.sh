@@ -51,6 +51,18 @@ check_dns_ipv6_upnp() {
 	if pgrep miniupnpd >/dev/null 2>&1; then bad "$(t ck_15)"; else ok "$(t ck_16)"; fi
 }
 
+# lock 3 is optional: only checked when switched on
+check_lock3() {
+	if [ "$(lock3_state)" = off ]; then
+		info "$(t lk_is_off 3)"
+		check_lock_note 3
+		return 0
+	fi
+	if iptables -S FORWARD 2>/dev/null | grep -q KS_DIR; then ok "$(t l3_fw_ok)"; else bad "$(t l3_fw_bad)"; fi
+	if [ -f "$DIRECT_INIT" ]; then ok "$(t l3_svc_ok)"; else bad "$(t l3_svc_bad)"; fi
+	if [ "$(direct_runtime)" = open ]; then ok "$(direct_now_text)"; else warn "$(direct_now_text)"; fi
+}
+
 # a lock switched off on purpose: say so (and when it comes back)
 check_lock_note() {
 	[ "$(lock_state "$1")" = off ] || return 0
@@ -72,6 +84,7 @@ protect_status() {
 	check_lock_note 1
 	check_lock2
 	check_lock_note 2
+	check_lock3
 	check_dns_ipv6_upnp
 	ks_file_report
 	legacy_protect_report

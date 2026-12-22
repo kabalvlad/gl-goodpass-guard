@@ -1,7 +1,8 @@
 # shellcheck shell=sh
-# Two independent locks of the kill switch, each can be switched on/off on its own:
+# Independent locks of the kill switch, each can be switched on/off on its own:
 #   lock 1 = firewall forwardings lan/guest/iot -> wan disabled (uci)
 #   lock 2 = KS_FWD chain: clients may leave only through the tunnel (files/firewall.killswitch)
+#   lock 3 = KS_DIR chain: only while the tunnel runs directly to the node (lib/direct.sh)
 # "Base" (DNS via GoodPass, no IPv6 for clients, UPnP off) stays while at least one lock is on.
 # A lock switched off "for N minutes" comes back by itself (timer survives a lost SSH session
 # and a reboot: the deadline is kept in uci gpguard.protect.lockN_until).
@@ -25,7 +26,16 @@ lock1_state() { # on | off
 
 lock2_state() { if iptables -S KS_FWD 2>/dev/null | grep -q REJECT; then echo on; else echo off; fi; }
 
-lock_state() { if [ "$1" = 1 ]; then lock1_state; else lock2_state; fi; }
+lock_state() { case "$1" in 1) lock1_state ;; 2) lock2_state ;; *) lock3_state ;; esac; }
+
+# Is any lock other than N on? (the base and the rules file must stay then)
+lock_other_on() { # N
+	for _o in 1 2 3; do
+		[ "$_o" = "$1" ] && continue
+		[ "$(lock_state "$_o")" = on ] && return 0
+	done
+	return 1
+}
 
 base_present() { [ -f "$KS_FILE" ] && [ "$(uci -q get firewall.killswitch.path)" = "$KS_FILE" ]; }
 
@@ -111,7 +121,7 @@ lock_usage() { die "$(t lk_usage)"; }
 # lock_set 1|2 on|off [MINUTES]  (off with MINUTES > 0: comes back by itself)
 lock_set() {
 	_ln=$1 _la=$2 _lm=${3:-0}
-	case "$_ln:$_la" in 1:on | 1:off | 2:on | 2:off) ;; *) lock_usage ;; esac
+	case "$_ln:$_la" in [123]:on | [123]:off) ;; *) lock_usage ;; esac
 	case "$_lm" in "" | *[!0-9]*) lock_usage ;; esac
 	need_root
 	if [ "$_la" = off ] && [ "$_lm" = 0 ] && [ "$(lock_state "$_ln")" = off ]; then
@@ -130,25 +140,35 @@ lock_on() {
 	fi
 	tunnel_up || warn "$(t pr_2)"
 	gcfg_del "protect.lock$1_until"
-	if [ "$1" = 1 ]; then
+	case "$1" in
+	2) gcfg_set protect.lock2=1 ;;
+	*)
 		# the rules file may be new here: keep lock 2 as it is now
 		[ "$(lock2_state)" = on ] || base_present || gcfg_set protect.lock2=0
+		;;
+	esac
+	if [ "$1" = 1 ]; then
 		lock1_close
-	else
-		gcfg_set protect.lock2=1
+	elif [ "$1" = 3 ]; then
+		gcfg_set protect.lock3=1
+		run rm -f "$DIRECT_STATE" # start closed: open only after a fresh direct check
 	fi
 	base_ensure
 	run "$INITD/firewall" reload
+	[ "$1" = 3 ] && direct_service_install
 	ok "$(t lk_now_on "$1")"
+	[ "$1" = 3 ] && info "$(t l3_wait)"
+	return 0
 }
 
 lock_off() { # N MINUTES
-	_other=$((3 - $1))
 	if [ "$1" = 2 ] && legacy_lock2; then
 		die "$(t lk_legacy2 "${FIREWALL_USER:-/etc/firewall.user}")"
 	fi
-	if [ "$(lock_state "$_other")" = on ]; then
-		say "$(t lk_stays "$1" "$_other")"
+	if [ "$1" = 3 ]; then
+		say "$(t l3_off_note)"
+	elif [ "$(lock_state "$((3 - $1))")" = on ]; then
+		say "$(t lk_stays "$1" "$((3 - $1))")"
 	else
 		warn "$(t lk_last "$1")"
 	fi
@@ -161,13 +181,17 @@ lock_off() { # N MINUTES
 	else
 		gcfg_del "protect.lock$1_until"
 	fi
-	if [ "$1" = 1 ]; then
-		lock1_open
-	else
-		gcfg_set protect.lock2=0
-		! base_present || cmp -s "$KS_SRC" "$KS_FILE" || ks_install
-	fi
-	if [ "$(lock_state "$_other")" = on ]; then
+	case "$1" in
+	1) lock1_open ;;
+	2) gcfg_set protect.lock2=0 ;;
+	3)
+		gcfg_set protect.lock3=0
+		direct_service_remove
+		run rm -f "$DIRECT_STATE"
+		;;
+	esac
+	[ "$1" = 1 ] || ! base_present || cmp -s "$KS_SRC" "$KS_FILE" || ks_install
+	if lock_other_on "$1"; then
 		run "$INITD/firewall" reload
 	else
 		base_remove
@@ -177,16 +201,20 @@ lock_off() { # N MINUTES
 }
 
 lock_report() {
-	for _n in 1 2; do
-		if [ "$(lock_state "$_n")" = on ]; then ok "$(t lk_is_on "$_n")"
-		else
-			_l=$(lock_left "$_n")
-			if [ -n "$_l" ]; then warn "$(t lk_is_off_for "$_n" "$_l")"; else warn "$(t lk_is_off "$_n")"; fi
+	for _n in 1 2 3; do
+		if [ "$(lock_state "$_n")" = on ]; then
+			ok "$(t lk_is_on "$_n")"
+			[ "$_n" = 3 ] && info "$(direct_now_text)"
+			continue
 		fi
+		_l=$(lock_left "$_n")
+		if [ -n "$_l" ]; then warn "$(t lk_is_off_for "$_n" "$_l")"
+		elif [ "$_n" = 3 ]; then info "$(t lk_is_off 3)" # optional lock: off is normal
+		else warn "$(t lk_is_off "$_n")"; fi
 	done
 }
 
-lock_timer_pending() { [ -n "$(gcfg_get protect.lock1_until)$(gcfg_get protect.lock2_until)" ]; }
+lock_timer_pending() { [ -n "$(gcfg_get protect.lock1_until)$(gcfg_get protect.lock2_until)$(gcfg_get protect.lock3_until)" ]; }
 
 # Detached from the SSH session: a lost connection must not cancel the way back.
 lock_timer_spawn() {
@@ -206,7 +234,7 @@ lock_timer_run() {
 	echo $$ >"$LOCK_TIMER_PID" 2>/dev/null
 	while lock_timer_pending; do
 		_now=$(date +%s)
-		for _n in 1 2; do
+		for _n in 1 2 3; do
 			_u=$(gcfg_get "protect.lock${_n}_until")
 			[ -n "$_u" ] && [ "$_now" -ge "$_u" ] || continue
 			# lock_on clears the deadline itself; on failure keep trying every minute

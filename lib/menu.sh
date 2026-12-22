@@ -32,6 +32,10 @@ qs_protect() {
 }
 
 qs_lock() { # N
+	if [ "$1" = 3 ] && [ "$(lock_state 3)" = on ]; then
+		if [ "$(direct_runtime)" = open ]; then st_on "$(t l3_qs_open)"; else st_warn "$(t l3_qs_closed)"; fi
+		return
+	fi
 	if [ "$(lock_state "$1")" = on ]; then st_on "$(t lk_on)"; return; fi
 	_l=$(lock_left "$1")
 	if [ -n "$_l" ]; then st_warn "$(t lk_off_for "$_l")"; else st_off "$(t lk_off)"; fi
@@ -60,6 +64,26 @@ summary_ping() { # HOST
 	ping -c 3 -W 2 "$1" 2>/dev/null | LC_ALL=C awk '/min\/avg/ {split($0, a, "= "); split(a[2], b, "/"); printf "%d", b[2] + 0.5; f = 1} END {if (!f) print "-"}'
 }
 
+# Public IP and country as the internet sees it: IP/CC, or "-".
+# Cloudflare trace: no key, no DNS needed (IP literal), answers ip= and loc=.
+EXIT_TRACE_URL=${EXIT_TRACE_URL:-https://1.1.1.1/cdn-cgi/trace}
+summary_ipcc() { # [CURL-OPTIONS...]
+	curl -s -m 6 "$@" "$EXIT_TRACE_URL" 2>/dev/null | tr -d '\r' | awk -F= '
+		$1 == "ip" && $2 ~ /^[0-9a-fA-F.:]+$/ { ip = $2 }
+		$1 == "loc" && $2 ~ /^[A-Z][A-Z]$/ { cc = $2 }
+		END { if (ip == "") print "-"; else print ip "/" (cc == "" ? "?" : cc) }'
+}
+
+# Exit of the GoodPass bridge: node = its own WAN (its clients leave there);
+# client = what goes through mptun0 (the router's own traffic bypasses the tunnel).
+summary_exit() { # ROLE WAN
+	case "$1" in
+	primary) echo "$2" ;;
+	secondary) if tunnel_up; then summary_ipcc --interface mptun0; else echo -; fi ;;
+	*) echo - ;;
+	esac
+}
+
 # One line for the user computer's / server's router table (gpx summary [--ping HOST]).
 # Older readers take the first fields only: new ones are added at the end.
 router_summary() {
@@ -67,11 +91,14 @@ router_summary() {
 	[ "$1" = --ping ] && _ph=$2
 	if nu_all_listed; then _nu=on; else _nu=off; fi
 	if tunnel_up; then _gp=up; else _gp=down; fi
-	printf 'model=%s fw=%s role=%s protect=%s noupdate=%s gp=%s lock1=%s lock2=%s ping=%s ver=%s\n' \
+	_role=$(goodpass_identity)
+	_wan=$(summary_ipcc)
+	printf 'model=%s fw=%s role=%s protect=%s noupdate=%s gp=%s lock1=%s lock2=%s ping=%s ver=%s exit=%s wan=%s lock3=%s\n' \
 		"$(tr -d ' \t\r\n' <"$HW_MODEL_FILE" 2>/dev/null || echo ?)" \
 		"$(tr -d ' \t\r\n' </etc/glversion 2>/dev/null || echo ?)" \
-		"$(goodpass_identity)" "$(protect_state)" "$_nu" "$_gp" "$(lock1_state)" "$(lock2_state)" \
-		"$(if [ -n "$_ph" ]; then summary_ping "$_ph"; else echo -; fi)" "$GPG_VERSION"
+		"$_role" "$(protect_state)" "$_nu" "$_gp" "$(lock1_state)" "$(lock2_state)" \
+		"$(if [ -n "$_ph" ]; then summary_ping "$_ph"; else echo -; fi)" "$GPG_VERSION" \
+		"$(summary_exit "$_role" "$_wan")" "$_wan" "$(direct_runtime)"
 }
 
 qs_noupdate() { if nu_all_listed; then st_on "$(t mn_6)"; else st_off "$(t mn_7)"; fi; }
@@ -138,6 +165,7 @@ menu_protect() {
 		say "$(t lk_row_t "$(qs_tunnel)")"
 		say "$(t lk_row_1 "$(qs_lock 1)")"
 		say "$(t lk_row_2 "$(qs_lock 2)")"
+		say "$(t lk_row_3 "$(qs_lock 3)")"
 		say "$(t lk_row_b "$(qs_base)")"
 		ui_line
 		say "$(t lk_m1)"
@@ -148,6 +176,7 @@ menu_protect() {
 		say "$(t lk_m6)"
 		say "$(t lk_m7)"
 		say "$(t lk_m8)"
+		say "$(t lk_m9)"
 		say ""
 		say "$(t mn_32)"
 		ui_read
@@ -160,6 +189,7 @@ menu_protect() {
 		6) ui_do kst_up_run ;;
 		7) ui_do kst_down ;;
 		8) ui_do kst_clients 60 ;;
+		9) menu_lock_toggle 3 ;;
 		0 | q | Q) return ;;
 		esac
 	done

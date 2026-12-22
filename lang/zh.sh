@@ -45,6 +45,7 @@ M_mn_25='1. 防护（kill switch）   %s'
 M_lk_m6='  6) 实时测试：虚拟客户端（关闭 GoodPass -> 应当完全断网）'
 M_lk_m7='  7) 移除虚拟客户端'
 M_lk_m8='  8) 真实设备 60 秒内的流量：隧道 / 绕行'
+M_lk_m9='  9) 锁 3（仅直连节点）：开启 / 关闭'
 M_mn_32='  0) 返回'
 M_mn_33='2. 禁止更新   %s'
 M_mn_34='  1) 检查（地址、ping、https）'
@@ -336,7 +337,7 @@ M_pc_txt_1='用户电脑
 ~/.ssh/config 中的连接（例如 router、router2）：菜单项 9，以及菜单项 3 中的检查。
 未命名的隧道（在使用 gpx 之前手动连接）显示为 port-NNNN：菜单项 7 为其命名。
 
-命令：gpx connect 名称 | gpx key [名称|all] | gpx update-routers [名称|all] | gpx sync | gpx direct [名称|all] | gpx reboot-routers [名称|all] [-y] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+命令：gpx connect 名称 | gpx key [名称|all] | gpx update-routers [名称|all] | gpx poll | gpx sync | gpx direct [名称|all] | gpx reboot-routers [名称|all] [-y] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx —— GL.iNet + GoodPass 路由器防护工具
 
   gpx                          菜单（首次运行：先选语言，再选 路由器 / 电脑 / 服务器）
@@ -353,7 +354,7 @@ M_gp_txt_1='gpx —— GL.iNet + GoodPass 路由器防护工具
   gpx check                    检查 kill switch（有 FAIL 时退出码为 1）
 
   gpx protect on|off|status    kill switch：锁 1 和锁 2、DNS 锁、IPv6、UPnP
-  gpx protect lock1|lock2 on|off [分钟]   单把锁；off 10 = 关闭 10 分钟
+  gpx protect lock1|lock2|lock3 on|off [分钟]   单把锁；off 10 = 关闭 10 分钟
   gpx test up|run|down         用虚拟客户端实时测试
   gpx test clients [秒]        真实设备流量：隧道 / 绕行
 
@@ -496,6 +497,7 @@ M_col_protect='防护'
 M_col_updates='更新'
 M_col_role='角色'
 M_col_fw='固件'
+M_col_wan='本机IP'
 M_hub_auto_on='重启后 sshd 自动启动：已开启（%s）—— 路由器会自动重新连接'
 M_hub_auto_enabled='重启后 sshd 自动启动：原来关闭，现已开启'
 M_hub_auto_fail='警告：无法开启 sshd 自动启动 —— 重启后路由器将无法连接（sudo systemctl enable ssh）'
@@ -521,7 +523,7 @@ M_key_use_pass='使用密码登录。'
 M_key_which='路由器名称（all — 全部）'
 M_key_which_pc='路由器名称（回车 — 全部）：'
 M_hub_key_item='  8) 免密码登录：把密钥写入路由器'
-M_st_head='GP  锁1 锁2 更新 延迟     版本'
+M_st_head='GP  锁1 锁2 锁3 更新 延迟     版本    出口'
 M_st_nokey='无密钥：第 8 项或 gpx-hub key %s'
 M_st_nokey_pc='服务器上无密钥：在服务器运行 gpx-hub key %s'
 M_st_noanswer='gpx 无应答（旧版本？在路由器上：gpx update）'
@@ -536,7 +538,29 @@ M_st_cron_on='每 5 分钟查询路由器：已开启（cron，用户 %s）'
 M_st_cron_none='未找到 cron：请自行添加 — */5 * * * * %s poll'
 M_st_item='  9) 立即刷新路由器状态'
 M_st_polling='正在查询路由器...'
-M_lk_usage='用法：gpx protect lock1|lock2 on|off [分钟]'
+M_st_item_pc='  o) 立即查询路由器（状态、延迟、出口）'
+M_st_poll_fail='服务器 %s 没有响应 — 其状态未变'
+M_lk_usage='用法：gpx protect lock1|lock2|lock3 on|off [分钟]'
+M_l3_wait='在守护程序确认与节点直连之前，客户端没有网络（通常 5–15 秒）'
+M_l3_need_on='锁 3 未开启：gpx protect lock3 on'
+M_l3_off_note='关闭锁 3：即使 GoodPass 通过其服务器中转流量而非直连节点，客户端也会上网。锁 1 和锁 2 不受影响。'
+M_l3_now_open='当前：开放 — 隧道直连节点 %s（出口 %s）'
+M_l3_now_closed='当前：已关闭，客户端没有网络 — %s'
+M_l3_r_ok='直连'
+M_l3_r_notun='GoodPass 隧道未启动'
+M_l3_r_noct='内核未提供连接表（conntrack）'
+M_l3_r_noflow='没有到节点的直连流（经 GoodPass 服务器中转，或节点不在）'
+M_l3_r_new='发现到节点的新流，正在检查（几秒）'
+M_l3_r_stale='到节点的直连流停止了（改走 GoodPass 服务器？）'
+M_l3_r_exit='出口 IP 与流所连节点的 IP 不一致'
+M_l3_r_noexit='无法通过隧道获取出口 IP — 获取后再开放'
+M_l3_r_start='守护程序尚未检查（启动中）'
+M_l3_fw_ok='锁 3：KS_DIR 规则已加载'
+M_l3_fw_bad='锁 3：KS_DIR 规则未加载（gpx protect lock3 on）'
+M_l3_svc_ok='锁 3：守护程序 gpguard-direct 已安装'
+M_l3_svc_bad='锁 3：守护程序 gpguard-direct 未安装（gpx protect lock3 on）'
+M_l3_qs_open='开，直连'
+M_l3_qs_closed='开，已关闭 — 无直连'
 M_lk_now_on='锁 %s 已开启'
 M_lk_now_off='锁 %s 已关闭'
 M_lk_legacy2='锁 2 还写在 %s 中（旧的手动配置）— 关闭不会生效。请删除其中的 KS_FWD 行。'
@@ -557,6 +581,7 @@ M_lk_down='未连接'
 M_lk_row_t='   GoodPass 隧道 (mptun0)：         %s'
 M_lk_row_1='   锁 1 — 无 LAN → WAN 通路：       %s'
 M_lk_row_2='   锁 2 — KS_FWD，仅走隧道：        %s'
+M_lk_row_3='   锁 3 — 仅直连节点：              %s'
 M_lk_row_b='   DNS 经 GoodPass · IPv6 · UPnP：  %s'
 M_lk_m1='  1) 详细检查'
 M_lk_m2='  2) 锁 1：开启 / 关闭'
@@ -608,5 +633,5 @@ M_ln_full='路由器已有两个服务器（link 和 link2）— 无法再添加
 M_ln_added='已添加服务器 %s，原有隧道未重启'
 M_pv_line='  版本：本机 gpx %s%s'
 M_pv_hub='%s gpx-hub %s'
-M_st_head_both='GP  锁1 锁2 更新 版本'
+M_st_head_both='GP  锁1 锁2 锁3 更新 版本    出口'
 M_ln_add_off='隧道已关闭（gpx link off）— 请先 gpx link on'

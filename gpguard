@@ -6,7 +6,7 @@ _self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 GPG_ROOT=${GPG_ROOT:-$(cd "$(dirname "$_self")" && pwd)}
 GPG_REPO=${GPG_REPO:-kabalvlad/gl-goodpass-guard}
 
-for _m in common lang protect lock check kstest noupdate role link menu device pc; do
+for _m in common lang protect lock direct check kstest noupdate role link menu device pc; do
 	# shellcheck source=/dev/null
 	. "$GPG_ROOT/lib/$_m.sh"
 done
@@ -44,6 +44,8 @@ cmd_update() {
 	GPX_NO_START=1 sh "$_t" "${1:-main}"
 	_rc=$?
 	rm -f "$_t"
+	# lock 3 watcher: run the new code now (it keeps its state: clients are not cut)
+	[ "$_rc" = 0 ] && is_openwrt && "$GPG_ROOT/gpguard" protect refresh >/dev/null 2>&1
 	[ "$_rc" = 0 ] && hub_refresh
 	return $_rc
 }
@@ -71,6 +73,7 @@ cmd_boot() {
 		lock1_hook_install
 		lock1_enforce
 	fi
+	direct_refresh
 	if [ "$(gcfg_get link.enabled)" = 1 ]; then
 		# after an update the tunnel was started by the old init file: apply the new one
 		_act=start
@@ -92,6 +95,10 @@ dispatch_sub() { # $1 = module, $2 = action, rest = args
 	protect:status) protect_status ;;
 	protect:lock1) lock_set 1 "$1" "$2" ;;
 	protect:lock2) lock_set 2 "$1" "$2" ;;
+	protect:lock3) lock_set 3 "$1" "$2" ;;
+	protect:watch) need_root; direct_watch ;;
+	protect:direct) need_root; [ "$(lock3_state)" = on ] || die "$(t l3_need_on)"; direct_step; say "$(direct_now_text)" ;;
+	protect:refresh) need_root; direct_refresh ;;
 	protect:timer) lock_timer_run ;;
 	protect:enforce) need_root; lock1_enforce ;;
 	test:up) kst_up ;;
@@ -140,6 +147,7 @@ main() {
 	summary) router_summary "$@" ;;
 	key) pc_send_key "${1:-all}" ;;
 	update-routers) pc_update_routers "$@" ;;
+	poll) pc_poll && pc_list ;;
 	sync) pc_sync ;;
 	reboot-routers) pc_reboot_routers "$@" ;;
 	direct) pc_add_direct "${1:-all}" ;;

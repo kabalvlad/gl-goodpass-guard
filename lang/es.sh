@@ -45,6 +45,7 @@ M_mn_25='1. Protección (kill switch)   %s'
 M_lk_m6='  6) Prueba en vivo: cliente virtual (apague GoodPass -> debe quedar SIN INTERNET)'
 M_lk_m7='  7) Quitar el cliente virtual'
 M_lk_m8='  8) Tráfico de dispositivos reales durante 60 s: túnel / directo'
+M_lk_m9='  9) Candado 3 (solo directo al nodo): activar / desactivar'
 M_mn_32='  0) Volver'
 M_mn_33='2. Bloqueo de actualizaciones   %s'
 M_mn_34='  1) Comprobar (dirección, ping, https)'
@@ -336,7 +337,7 @@ La primera vez:
 Conexiones de ~/.ssh/config (p. ej. router, router2): opción 9 y la comprobación de la opción 3.
 Un túnel sin nombre (conectado a mano antes de gpx) aparece como port-NNNN: la opción 7 le da nombre.
 
-Comandos: gpx connect NOMBRE | gpx key [NOMBRE|all] | gpx update-routers [NOMBRE|all] | gpx sync | gpx direct [NOMBRE|all] | gpx reboot-routers [NOMBRE|all] [-y] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
+Comandos: gpx connect NOMBRE | gpx key [NOMBRE|all] | gpx update-routers [NOMBRE|all] | gpx poll | gpx sync | gpx direct [NOMBRE|all] | gpx reboot-routers [NOMBRE|all] [-y] | gpx routers | gpx routers --full | gpx net-check | gpx device [router|pc|server] | gpx lang [ru|en|zh|es]'
 M_gp_txt_1='gpx — protección para routers GL.iNet + GoodPass
 
   gpx                          menú (la primera vez: idioma, luego router / ordenador / servidor)
@@ -353,7 +354,7 @@ Router:
   gpx check                    comprobación del kill switch (código de salida 1 si hay FAIL)
 
   gpx protect on|off|status    kill switch: candados 1 y 2, candado DNS, IPv6, UPnP
-  gpx protect lock1|lock2 on|off [min]   un candado; off 10 = desactivar 10 minutos
+  gpx protect lock1|lock2|lock3 on|off [min]   un candado; off 10 = desactivar 10 minutos
   gpx test up|run|down         prueba en vivo con un cliente virtual
   gpx test clients [seg]       tráfico de dispositivos reales: túnel / directo
 
@@ -496,6 +497,7 @@ M_col_protect='PROTECCIÓN'
 M_col_updates='ACTUALIZ.'
 M_col_role='ROL'
 M_col_fw='FIRMWARE'
+M_col_wan='IP PROPIA'
 M_hub_auto_on='arranque automático de sshd tras reiniciar: activado (%s) — los routers se reconectan solos'
 M_hub_auto_enabled='arranque automático de sshd tras reiniciar: estaba desactivado, ahora activado'
 M_hub_auto_fail='ATENCIÓN: no se pudo activar el arranque automático de sshd — tras reiniciar los routers no se conectarán (sudo systemctl enable ssh)'
@@ -521,7 +523,7 @@ M_key_use_pass='Entrando con contraseña.'
 M_key_which='Nombre del router (all — todos)'
 M_key_which_pc='Nombre del router (Enter — todos): '
 M_hub_key_item='  8) Acceso sin contraseña: poner la clave en router(s)'
-M_st_head='GP  C1  C2  ACT  PING     VERSIÓN'
+M_st_head='GP  C1  C2  C3  ACT  PING     VERSIÓN SALIDA'
 M_st_nokey='sin clave: opción 8 o gpx-hub key %s'
 M_st_nokey_pc='sin clave en el servidor: allí gpx-hub key %s'
 M_st_noanswer='gpx no respondió (¿versión antigua? en el router: gpx update)'
@@ -536,7 +538,29 @@ M_st_cron_on='consulta de routers cada 5 min: activada (cron, como usuario %s)'
 M_st_cron_none='no hay cron: añada la consulta usted — */5 * * * * %s poll'
 M_st_item='  9) Actualizar el estado de routers ahora'
 M_st_polling='Consultando los routers...'
-M_lk_usage='uso: gpx protect lock1|lock2 on|off [minutos]'
+M_st_item_pc='  o) Consultar los routers ahora (estado, ping, salida)'
+M_st_poll_fail='el servidor %s no respondió — su estado sigue igual'
+M_lk_usage='uso: gpx protect lock1|lock2|lock3 on|off [minutos]'
+M_l3_wait='los clientes no tienen internet hasta que el vigilante vea un enlace directo al nodo (normalmente 5–15 s)'
+M_l3_need_on='el candado 3 está desactivado: gpx protect lock3 on'
+M_l3_off_note='Desactivo el candado 3: los clientes saldrán a internet también cuando GoodPass reenvíe el tráfico por sus servidores en vez de ir directo al nodo. Los candados 1 y 2 no se tocan.'
+M_l3_now_open='ahora: abierto — el túnel va directo al nodo %s (salida %s)'
+M_l3_now_closed='ahora: CERRADO, los clientes no tienen internet — %s'
+M_l3_r_ok='enlace directo'
+M_l3_r_notun='el túnel GoodPass no está activo'
+M_l3_r_noct='el kernel no da la tabla de conexiones (conntrack)'
+M_l3_r_noflow='no hay flujo directo al nodo (reenviado por servidores GoodPass o no hay nodo)'
+M_l3_r_new='veo un flujo nuevo al nodo, comprobando (unos segundos)'
+M_l3_r_stale='el flujo directo al nodo se calló (¿reenviado por servidores GoodPass?)'
+M_l3_r_exit='la IP de salida no es la IP del nodo al que va el flujo'
+M_l3_r_noexit='no se pudo saber la IP de salida por el túnel — abriré cuando se pueda'
+M_l3_r_start='el vigilante aún no comprobó (inicio)'
+M_l3_fw_ok='candado 3: regla KS_DIR cargada'
+M_l3_fw_bad='candado 3: regla KS_DIR NO cargada (gpx protect lock3 on)'
+M_l3_svc_ok='candado 3: vigilante gpguard-direct instalado'
+M_l3_svc_bad='candado 3: vigilante gpguard-direct NO instalado (gpx protect lock3 on)'
+M_l3_qs_open='activado, enlace directo'
+M_l3_qs_closed='activado, CERRADO — sin enlace directo'
 M_lk_now_on='candado %s activado'
 M_lk_now_off='candado %s desactivado'
 M_lk_legacy2='el candado 2 también está en %s (configuración manual antigua) — desactivarlo no duraría. Quite allí las líneas KS_FWD.'
@@ -557,6 +581,7 @@ M_lk_down='NO funciona'
 M_lk_row_t='   Túnel GoodPass (mptun0):              %s'
 M_lk_row_1='   Candado 1 — sin paso LAN → WAN:       %s'
 M_lk_row_2='   Candado 2 — KS_FWD, solo el túnel:    %s'
+M_lk_row_3='   Candado 3 — solo directo al nodo:     %s'
 M_lk_row_b='   DNS por GoodPass · IPv6 · UPnP:       %s'
 M_lk_m1='  1) Comprobación detallada'
 M_lk_m2='  2) Candado 1: activar / desactivar'
@@ -608,5 +633,5 @@ M_ln_full='el router ya tiene dos servidores (link y link2) — no cabe un terce
 M_ln_added='servidor %s añadido, los túneles en marcha no se reiniciaron'
 M_pv_line='  Versiones: este PC gpx %s%s'
 M_pv_hub='%s gpx-hub %s'
-M_st_head_both='GP  C1  C2  ACT  VERSIÓN'
+M_st_head_both='GP  C1  C2  C3  ACT  VERSIÓN SALIDA'
 M_ln_add_off='los túneles están desactivados (gpx link off) — primero gpx link on'
