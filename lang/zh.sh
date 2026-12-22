@@ -469,6 +469,7 @@ M_hub_txt_1='gpx-hub —— 用于 SSH 访问 gpx 路由器的中转服务器
   gpx-hub show 名称            再次显示该路由器的 GPX-OK 回复
   gpx-hub key 名称|all         免密码登录：把密钥写入路由器
   gpx-hub poll                 立即查询路由器（cron 每 5 分钟执行一次）
+  gpx-hub reap                 清除重新上线路由器的挂起会话（cron：每分钟）
   gpx-hub cron                 开启每 5 分钟查询
   gpx-hub update-routers [名称|all] [-y]   更新路由器上的 gpx
   gpx-hub sync                 把列表中所有设备的密钥写入每台路由器
@@ -538,6 +539,8 @@ M_st_cron_on='每 5 分钟查询路由器：已开启（cron，用户 %s）'
 M_st_cron_none='未找到 cron：请自行添加 — */5 * * * * %s poll'
 M_st_item='  9) 立即刷新路由器状态'
 M_st_polling='正在查询路由器...'
+M_reap_done='端口 %s（%s）：已清除挂起的会话 pid %s — 路由器将重新连接'
+M_reap_fail='端口 %s：无法清除会话 pid %s'
 M_st_item_pc='  o) 立即查询路由器（状态、延迟、出口）'
 M_st_poll_fail='服务器 %s 没有响应 — 其状态未变'
 M_lk_usage='用法：gpx protect lock1|lock2|lock3 on|off [分钟]'

@@ -469,6 +469,7 @@ M_hub_txt_1='gpx-hub — servidor intermedio para SSH a routers gpx
   gpx-hub show NOMBRE          mostrar otra vez la respuesta GPX-OK de un router
   gpx-hub key NOMBRE|all       acceso sin contraseña: poner la clave en router(s)
   gpx-hub poll                 consultar los routers ahora (cron lo hace cada 5 min)
+  gpx-hub reap                 eliminar sesiones colgadas de routers que volvieron (cron: cada minuto)
   gpx-hub cron                 activar la consulta cada 5 min
   gpx-hub update-routers [NOMBRE|all] [-y]   actualizar gpx en los routers
   gpx-hub sync                 claves de todos los dispositivos de la lista -> a cada router
@@ -538,6 +539,8 @@ M_st_cron_on='consulta de routers cada 5 min: activada (cron, como usuario %s)'
 M_st_cron_none='no hay cron: añada la consulta usted — */5 * * * * %s poll'
 M_st_item='  9) Actualizar el estado de routers ahora'
 M_st_polling='Consultando los routers...'
+M_reap_done='puerto %s (%s): eliminada la sesión colgada pid %s — el router se reconecta'
+M_reap_fail='puerto %s: no se pudo eliminar la sesión pid %s'
 M_st_item_pc='  o) Consultar los routers ahora (estado, ping, salida)'
 M_st_poll_fail='el servidor %s no respondió — su estado sigue igual'
 M_lk_usage='uso: gpx protect lock1|lock2|lock3 on|off [minutos]'

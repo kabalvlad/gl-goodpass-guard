@@ -469,6 +469,7 @@ M_hub_txt_1='gpx-hub — meeting server for SSH to gpx routers
   gpx-hub show NAME            show the GPX-OK answer for a router again
   gpx-hub key NAME|all         login without a password: put the key on router(s)
   gpx-hub poll                 ask the routers now (cron does it every 5 min)
+  gpx-hub reap                 remove stale sessions of routers that came back (cron: every minute)
   gpx-hub cron                 turn on polling every 5 min
   gpx-hub update-routers [NAME|all] [-y]   update gpx on the routers
   gpx-hub sync                 keys of all listed devices -> every router
@@ -538,6 +539,8 @@ M_st_cron_on='router polling every 5 min: on (cron, as user %s)'
 M_st_cron_none='cron not found: add the polling yourself — */5 * * * * %s poll'
 M_st_item='  9) Refresh router status now'
 M_st_polling='Asking the routers...'
+M_reap_done='port %s (%s): removed the stale session pid %s — the router reconnects'
+M_reap_fail='port %s: could not remove session pid %s'
 M_st_item_pc='  o) Ask the routers now (status, ping, exit)'
 M_st_poll_fail='server %s did not answer — its status is unchanged'
 M_lk_usage='usage: gpx protect lock1|lock2|lock3 on|off [minutes]'

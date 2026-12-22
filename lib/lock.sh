@@ -108,6 +108,7 @@ lock1_enforce() {
 	done
 	if [ -n "$_fixed" ]; then
 		run uci commit firewall
+		# shellcheck disable=SC2086 # one argument per section name
 		lock1_reopen_add $_fixed
 		run "$INITD/firewall" reload >/dev/null 2>&1
 		logger -t gpguard "lock 1 closed again (opened by firmware):$_fixed" 2>/dev/null

@@ -397,3 +397,46 @@ test_hub_status_starts_with_its_version() {
 	hub_seed
 	assert_eq "$(hub status | head -1)" "@hubver	$(sed -n 's/^HUB_VERSION="\(.*\)"/\1/p' "$REPO/hub/gpx-hub")"
 }
+
+# reap: a rebooted router gets its port back from its dead old session
+reap_seed() { # owner-args age
+	skip_on_busybox ps
+	hub_seed
+	ln -sf "$REPO/tests/mocks/generic" "$SB/bin/fakekill"
+	export HUB_KILL=fakekill
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	export HUB_SSHD_LOG="$SB/sshd.log"
+	printf 'Accepted publickey for rtunnel from 1.2.3.4\nerror: bind [127.0.0.1]:2223: Address already in use\nerror: channel_setup_fwd_listener_tcpip: cannot listen to port: 2223\nerror: bind [127.0.0.1]:2223: Address already in use\n' >"$HUB_SSHD_LOG"
+	echo 'LISTEN 0 128 127.0.0.1:2223 0.0.0.0:* users:(("sshd",pid=4242,fd=8))' >"$MOCK_OUT/$(mock_key ss -Hltnp 'sport = :2223')"
+	echo "$1" >"$MOCK_OUT/$(mock_key ps -o args= -p 4242)"
+	echo "  $2" >"$MOCK_OUT/$(mock_key ps -o etimes= -p 4242)"
+}
+
+test_hub_reap_removes_the_dead_session_once() {
+	reap_seed "sshd: rtunnel" 900
+	out=$(hub reap)
+	assert_contains "$out" "порт 2223 (tbilisi)"
+	grep -q "fakekill 4242" "$MOCK_LOG" || fail "session not killed"
+	grep -q "logger -t gpx-hub port 2223 (tbilisi): stale tunnel session pid 4242" "$MOCK_LOG" || fail "not logged"
+	[ -f "$(dirname "$HUB_STATE")/reap.2223" ] || fail "no pause stamp"
+	# within 10 minutes the same port is left alone
+	out=$(hub reap)
+	assert_not_contains "$out" "2223"
+}
+
+test_hub_reap_leaves_young_foreign_and_single_failures() {
+	reap_seed "sshd: rtunnel" 20
+	assert_not_contains "$(hub reap)" "2223" "a fresh session is not touched"
+	reap_seed "/usr/bin/python3 server.py" 900
+	assert_not_contains "$(hub reap)" "2223" "a non-tunnel process is not touched"
+	reap_seed "sshd: rtunnel" 900
+	printf 'error: bind [127.0.0.1]:2223: Address already in use\n' >"$HUB_SSHD_LOG"
+	assert_not_contains "$(hub reap)" "2223" "one refused try is not enough"
+}
+
+test_hub_cron_has_reap_as_root() {
+	hub_seed
+	mkdir -p "$(dirname "$HUB_CRON")"
+	hub cron >/dev/null
+	grep -q '^\* \* \* \* \* root .* reap' "$HUB_CRON" || fail "no reap line: $(cat "$HUB_CRON")"
+}

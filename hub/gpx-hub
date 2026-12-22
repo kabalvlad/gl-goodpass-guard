@@ -399,6 +399,54 @@ hub_status_raw() {
 	return 0
 }
 
+# ---- stale tunnel sessions ----
+# A router that rebooted (or lost its line) leaves its old sshd session here: the server
+# still holds the router's port until ClientAlive gives up, and that timer restarts with
+# every connection to the port. The router reconnects every ~15 s and sshd logs
+# "bind [127.0.0.1]:PORT: Address already in use". Each key may listen only on its own
+# port (permitlisten), so that line comes from the router itself: the old session is dead.
+HUB_REAP_AGE=60    # the session holding the port is at least this old (s)
+HUB_REAP_PAUSE=10  # minutes between two cleanups of the same port (no ping-pong)
+
+hub_sshd_log() { # recent sshd lines
+	if [ -n "$HUB_SSHD_LOG" ]; then
+		cat "$HUB_SSHD_LOG" 2>/dev/null
+	elif command -v journalctl >/dev/null 2>&1; then
+		journalctl --since "-3 min" --no-pager -o cat -t sshd -t sshd-session 2>/dev/null
+	else
+		tail -n 300 /var/log/auth.log 2>/dev/null
+	fi
+}
+
+# gpx-hub reap (cron, every minute, as root)
+hub_reap() {
+	need_root
+	_dir=$(dirname "$HUB_STATE")
+	mkdir -p "$_dir" 2>/dev/null
+	hub_sshd_log | sed -n 's/.*error: bind \[127\.0\.0\.1\]:\([0-9]*\): Address already in use.*/\1/p' |
+		sort | uniq -c | while read -r _cnt _p; do
+			# two refused tries: the router really keeps coming back
+			[ "$_cnt" -ge 2 ] || continue
+			[ "$_p" -ge "$HUB_PORT_BASE" ] && [ "$_p" -le $((HUB_PORT_BASE + 200)) ] || continue
+			_st="$_dir/reap.$_p"
+			[ -n "$(find "$_st" -mmin -"$HUB_REAP_PAUSE" 2>/dev/null)" ] && continue
+			_pid=$(ss -Hltnp "sport = :$_p" 2>/dev/null | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -1)
+			[ -n "$_pid" ] || continue
+			case "$(ps -o args= -p "$_pid" 2>/dev/null)" in "sshd: rtunnel"* | "sshd-session: rtunnel"*) ;; *) continue ;; esac
+			_age=$(ps -o etimes= -p "$_pid" 2>/dev/null | tr -d ' ')
+			[ "${_age:-0}" -ge "$HUB_REAP_AGE" ] || continue
+			_nm=$(awk -F"$T" -v p="$_p" '$2==p{print $1}' "$HUB_NODES" 2>/dev/null)
+			: >"$_st"
+			if ${HUB_KILL:-kill} "$_pid" 2>/dev/null; then
+				say "$(t reap_done "$_p" "${_nm:-?}" "$_pid")"
+				logger -t gpx-hub "port $_p (${_nm:-?}): stale tunnel session pid $_pid removed, the router reconnects" 2>/dev/null
+			else
+				say "$(t reap_fail "$_p" "$_pid")"
+			fi
+		done
+	return 0
+}
+
 # ---- update gpx on the routers (over their tunnels, with the admin key) ----
 HUB_UPD_REMOTE='v1=$(gpx version 2>/dev/null); gpx update "$REF" >/tmp/gpx-update.log 2>&1; rc=$?
 echo "GPXV ${v1#gpx } -> $(gpx version 2>/dev/null | sed "s/^gpx //")"
@@ -498,6 +546,8 @@ hub_poll_install() {
 			say "# gpx-hub: router status every 5 minutes, as $_au (the routers accept that user's key)"
 			say "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 			say "*/5 * * * * $_au $HUB_BIN poll >/dev/null 2>&1"
+			say "# a rebooted router gets its port back from its dead old session"
+			say "* * * * * root $HUB_BIN reap >/dev/null 2>&1"
 		} >"$HUB_CRON"
 		chmod 644 "$HUB_CRON"
 		say "$(t st_cron_on "$_au")"
@@ -830,6 +880,7 @@ main() {
 	show) hub_show "$1" ;;
 	key) hub_key "$1" ;;
 	poll) hub_poll ;;
+	reap) hub_reap ;;
 	sync) hub_sync ;;
 	reboot-routers)
 		_who=""
