@@ -275,7 +275,7 @@ class People(unittest.TestCase):
             self.b.check(self.now)
         text = self.send(2, "📜 Журнал")[-1][1]
         self.assertIn('<tg-time unix="%d"' % (start + 60), text)
-        self.assertIn("<b>c1</b> не в сети, 4 мин", text)
+        self.assertIn("<b>c1</b> снова в сети (не было 4 мин)", text)
         self.assertIn("4 мин (1 раз)", text)
         self.assertIn("7 дней", self.press(2, "log:7")[0][0])
         self.assertEqual(self.press(2, "log:999"), [])
@@ -469,7 +469,33 @@ class JournalText(unittest.TestCase):
             text = self.text(rows, days=30, code=code)
             self.assertEqual(len(bot.split_text(text)), 1)
             self.assertLessEqual(text.count("<tg-time") + text.count("<b>"), 100)
-        self.assertIn("ещё 470", self.text(rows))
+        self.assertIn("ещё 960", self.text(rows))
+
+    def test_coming_back_is_a_line_of_its_own(self):
+        text = self.text([[self.NOW - 100, "n1", "offline", "", "", 660], [self.NOW - 50, "c1", "lock1", "", "", 300]])
+        back = 'unix="%d" format="dt">' % (self.NOW - 100)
+        self.assertRegex(text, "🟢 <tg-time " + back + ".*<b>n1</b> снова в сети \\(не было 11 мин\\)")
+        self.assertRegex(text, '🔴 <tg-time unix="%d".*<b>n1</b> связь пропала' % (self.NOW - 760))
+        self.assertIn("замок 1 был открыт — исправлено (5 мин)", text)
+        self.assertLess(text.index("снова в сети"), text.index("связь пропала"), "newest first")
+
+    def test_start_before_the_period_leaves_only_the_return(self):
+        text = self.text([[self.NOW - 100, "n1", "offline", "", "", 2 * 86400]])
+        self.assertIn("снова в сети", text)
+        self.assertNotIn("связь пропала", text)
+
+    def test_problem_cut_off_by_offline_is_not_called_fixed(self):
+        with tempfile.TemporaryDirectory() as d:
+            j = bot.Journal(os.path.join(d, "e.jsonl"))
+            j.add([("quiet", "c1", "lock1", "", 600), ("quiet", "c1", "offline", "", 120)], self.NOW)
+            text = self.text(j.read())
+        self.assertIn("замок 1 был открыт", text)
+        self.assertNotIn("исправлено", text)
+        self.assertIn("снова в сети", text)
+
+    def test_who_is_online_now_is_on_top(self):
+        text = bot.Lang("ru").journal([], {}, 0, 1, self.NOW, {"n1": True, "c1": False, "c<2": True})
+        self.assertIn("🟢 Сейчас в сети: n1, c&lt;2\n🔴 Не в сети: c1\n", text)
 
     def test_file_survives_a_broken_line_and_is_trimmed(self):
         with tempfile.TemporaryDirectory() as d:
@@ -486,7 +512,9 @@ class JournalText(unittest.TestCase):
         kinds = ("offline", "nogp", "lock1", "lock2", "leak", "exit", "noexit", "ping", "noanswer", "stale", "updates", "moved")
         for code in bot.TEXTS:
             for kind in kinds:
-                self.assertTrue(bot.Lang(code).journal_line([100, "c1", kind, "A", "B", 60], False))
+                row = [100, "c1", kind, "A", "B", 60]
+                self.assertTrue(bot.Lang(code).journal_start(row))
+                self.assertTrue(kind == "moved" or bot.Lang(code).journal_end(row))
 
 
 class Texts(unittest.TestCase):

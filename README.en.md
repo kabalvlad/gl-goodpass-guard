@@ -146,7 +146,7 @@ The bot runs on the server (`gpx-hub`) and writes to invited people when:
 
 When a node is offline, the bot lists the clients going through it. The ping of a client is the whole path: server → router plus router → tunnel → node → internet (`1.1.1.1`); the default limit is 250 ms.
 
-Setup: create a bot in @BotFather, then run `sudo gpx-hub bot setup` on the server and paste the token. You get a one-time owner link. Everything is done with buttons under the chat: status, journal (what went down, when and for how long, for 24 hours, 7 or 30 days), silence, help, and for the owner also invite, people and ping limit. The owner invites others with the Invite button (one person per link, 24 hours). Strangers get no answer. Commands work too: `/status`, `/mute 12`, `/ping 250`.
+Setup: create a bot in @BotFather, then run `sudo gpx-hub bot setup` on the server and paste the token. You get a one-time owner link. Everything is done with buttons under the chat: status, journal (who is online now, when each one dropped and came back, for 24 hours, 7 or 30 days), silence, help, and for the owner also invite, people and ping limit. The owner invites others with the Invite button (one person per link, 24 hours). Strangers get no answer. Commands work too: `/status`, `/mute 12`, `/ping 250`.
 
 The bot is a Docker container, `gpx-bot`, without root rights: it only reads the status and never logs in to routers. Docker with compose is needed. Everything is in `/opt/gpx-bot`: you may edit `docker-compose.yml` (updates keep your changes), `.env` has the time zone, language and backup time, `secrets/` the token, `data/` people and the journal. Data is refreshed every 5 minutes, tunnels are checked every minute. If the server itself is down, there are no alerts.
 

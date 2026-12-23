@@ -4,7 +4,7 @@
 # Install (one line, as a sudo user):
 #   sudo sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub)" gpx-hub install
 
-HUB_VERSION="0.9.2"
+HUB_VERSION="0.9.3"
 HUB_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub"
 HUB_URL_DIR=${HUB_URL%/*}
 HUB_LANG_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/lang"

@@ -44,7 +44,7 @@ KEYS_ADMIN = (("invite", "users"), ("ping", "backup"))
 KEYS_VERSION = 3      # +1 when the keyboard changes: everybody gets the new one once
 LOG_DAYS = (1, 7, 30)
 LOG_KEEP = 90 * 86400 # s the journal is kept
-LOG_LINES = 30        # Telegram allows 100 formatted pieces in one message
+LOG_LINES = 40        # Telegram allows 100 formatted pieces in one message
 ICONS = {"leak": "🚨", "offline": "🔴", "moved": "🔀"}
 # How many router polls (one every 5 min) must agree before the alert goes out.
 POLLS_NEEDED = {"leak": 1, "lock1": 1, "lock2": 1}
@@ -88,7 +88,7 @@ TEXTS = {
         "d1": "Сутки", "d7": "7 дней", "d30": "30 дней",
         "log_empty": "За это время ничего не случилось.", "log_since": "Журнал ведётся с {a}.", "log_down": "Не в сети, всего:",
         "log_times": "{b} ({n} раз)", "log_more": "…и ещё {n} более старых", "now": "до сих пор",
-        "j_offline": "не в сети", "j_nogp": "GoodPass не работал", "j_lock1": "замок 1 был открыт",
+        "j_offline": "связь пропала", "on_now": "Сейчас в сети", "back": "снова в сети (не было {t})", "j_nogp": "GoodPass не работал", "j_lock1": "замок 1 был открыт",
         "j_lock2": "замок 2 был выключен", "j_leak": "утечка, свой IP {a}", "j_exit": "чужой выходной IP {a}",
         "j_noexit": "нет интернета через туннель", "j_ping": "высокий пинг", "j_noanswer": "не отвечал на опрос",
         "j_updates": "были включены обновления", "j_stale": "сервер не опрашивал роутеры", "j_moved": "перешёл с ноды {a} на {b}",
@@ -133,7 +133,7 @@ TEXTS = {
         "d1": "24 hours", "d7": "7 days", "d30": "30 days",
         "log_empty": "Nothing happened in this period.", "log_since": "The journal starts at {a}.", "log_down": "Offline, total:",
         "log_times": "{b} ({n}×)", "log_more": "…and {n} older", "now": "still going on",
-        "j_offline": "offline", "j_nogp": "GoodPass was down", "j_lock1": "lock 1 was open",
+        "j_offline": "connection lost", "on_now": "Online now", "back": "back online (was off for {t})", "j_nogp": "GoodPass was down", "j_lock1": "lock 1 was open",
         "j_lock2": "lock 2 was off", "j_leak": "leak, own IP {a}", "j_exit": "foreign exit IP {a}",
         "j_noexit": "no internet through the tunnel", "j_ping": "high ping", "j_noanswer": "did not answer the poll",
         "j_updates": "firmware updates were on", "j_stale": "the server did not poll the routers", "j_moved": "moved from node {a} to {b}",
@@ -178,7 +178,7 @@ TEXTS = {
         "d1": "24 小时", "d7": "7 天", "d30": "30 天",
         "log_empty": "这段时间没有发生任何事件。", "log_since": "日志开始于 {a}。", "log_down": "离线总计：",
         "log_times": "{b}（{n} 次）", "log_more": "…以及更早的 {n} 条", "now": "仍在持续",
-        "j_offline": "离线", "j_nogp": "GoodPass 未工作", "j_lock1": "锁 1 曾打开",
+        "j_offline": "连接断开", "on_now": "当前在线", "back": "已重新上线（离线 {t}）", "j_nogp": "GoodPass 未工作", "j_lock1": "锁 1 曾打开",
         "j_lock2": "锁 2 曾关闭", "j_leak": "泄漏，自身 IP {a}", "j_exit": "未知出口 IP {a}",
         "j_noexit": "隧道无法上网", "j_ping": "延迟过高", "j_noanswer": "未响应查询",
         "j_updates": "固件更新曾开启", "j_stale": "服务器未查询路由器", "j_moved": "从节点 {a} 切换到 {b}",
@@ -223,7 +223,7 @@ TEXTS = {
         "d1": "24 horas", "d7": "7 días", "d30": "30 días",
         "log_empty": "No pasó nada en este periodo.", "log_since": "El registro empieza el {a}.", "log_down": "Sin conexión, total:",
         "log_times": "{b} ({n} veces)", "log_more": "…y {n} más antiguos", "now": "sigue así",
-        "j_offline": "sin conexión", "j_nogp": "GoodPass no funcionaba", "j_lock1": "el candado 1 estuvo abierto",
+        "j_offline": "se perdió la conexión", "on_now": "En línea ahora", "back": "de nuevo en línea (sin conexión {t})", "j_nogp": "GoodPass no funcionaba", "j_lock1": "el candado 1 estuvo abierto",
         "j_lock2": "el candado 2 estuvo desactivado", "j_leak": "fuga, IP propia {a}", "j_exit": "IP de salida ajena {a}",
         "j_noexit": "sin internet por el túnel", "j_ping": "ping alto", "j_noanswer": "no respondía a la consulta",
         "j_updates": "las actualizaciones estaban activadas", "j_stale": "el servidor no consultaba los routers", "j_moved": "pasó del nodo {a} al {b}",
@@ -413,13 +413,17 @@ def evaluate(mon, snap, limit, now):
 
 
 class Journal:
-    """Finished events, one JSON list per line: [end, router, kind, a, b, seconds]"""
+    """Finished events, one JSON list per line: [end, router, kind, a, b, seconds]
+
+    A 7th item, "cut": the router went offline, so nobody saw the problem fixed.
+    """
 
     def __init__(self, path):
         self.path = path
 
     def add(self, events, now):
-        rows = [[now, name, "moved", a, b, 0] if typ == "moved" else [now, name, kind, a, "", b]
+        rows = [[now, name, "moved", a, b, 0] if typ == "moved" else
+                [now, name, kind, a, "", b] + (["cut"] if typ == "quiet" and kind != "offline" else [])
                 for typ, name, kind, a, b in events if typ != "bad"]
         if not rows:
             return
@@ -431,7 +435,7 @@ class Journal:
         for line in read_file(self.path).splitlines():
             try:
                 row = json.loads(line)
-                if len(row) == 6 and row[0] >= since:
+                if len(row) in (6, 7) and row[0] >= since:
                     rows.append(row)
             except (ValueError, TypeError):
                 continue  # a line cut off by a power loss
@@ -470,6 +474,8 @@ class Lang:
         kw = {"w": self.who(name, nodes), "r": html.escape(name), "a": html.escape(str(a)), "b": html.escape(str(b))}
         if typ == "moved":
             return "🔀 " + self("moved", **kw)
+        if typ == "fixed" and kind == "offline":
+            return "🟢 %s <b>%s</b> %s" % (kw["w"], kw["r"], self("back", t=self.duration(b)))
         if typ == "fixed":
             # the old text describes the problem: strike it out, the news is "fixed"
             kw["b"] = "—" if kind == "ping" else kw["b"]
@@ -482,15 +488,23 @@ class Lang:
             text += " (%s %s)" % (self("node"), kw["a"])
         return text
 
-    def journal(self, rows, items, started, days, now):
-        """rows: finished events; items: what the monitor sees wrong right now"""
+    def journal(self, rows, items, started, days, now, online=None):
+        """rows: finished events; items: what the monitor sees wrong right now; online: {router: bool}"""
         since = now - days * 86400
         going = [[now, *key.split("|"), i.get("value", ""), "", now - i["since"]] for key, i in items.items() if i["sent"]]
-        # newest start first; what still goes on is on top
-        done = sorted((r for r in rows if r[0] >= since), key=lambda r: r[0] - r[5], reverse=True)
+        done = [r for r in rows if r[0] >= since]
+        # every event is two lines, its start and its end; newest first, what still goes on is on top
+        lines = [(r[0], 1, self.journal_end(r)) for r in done if r[2] != "moved" and "cut" not in r[6:]]
+        lines += [(r[0] - r[5], 0, self.journal_start(r)) for r in done if r[0] - r[5] >= since]
+        lines = [self.journal_start(r, True) for r in going] + [x[2] for x in sorted(lines, reverse=True)]
         out = ["<b>%s · %s</b>" % (self("log"), self("d%d" % days))]
+        for title, state in (("on_now", "🟢"), ("off", "🔴")):
+            names = [html.escape(n) for n, up in (online or {}).items() if up == (title == "on_now")]
+            if names:
+                label = self(title)
+                out.append("%s %s: %s" % (state, label[0].upper() + label[1:], ", ".join(names)))
         down = {}
-        for end, name, kind, _a, _b, sec in done + going:
+        for end, name, kind, _a, _b, sec, *_ in done + going:
             if kind == "offline":
                 n, total = down.get(name, (0, 0))
                 down[name] = (n + 1, total + end - max(end - sec, since))
@@ -499,22 +513,32 @@ class Lang:
             out += ["• <b>%s</b> — %s" % (html.escape(name), self("log_times", b=self.duration(total), n=n))
                     for name, (n, total) in sorted(down.items(), key=lambda x: -x[1][1])[:10]]
         out.append("")
-        out += [self.journal_line(r, True) for r in going] + [self.journal_line(r, False) for r in done[:LOG_LINES]]
-        if len(done) > LOG_LINES:
-            out.append(self("log_more", n=len(done) - LOG_LINES))
-        if not done and not going:
+        out += lines[:LOG_LINES]
+        if len(lines) > LOG_LINES:
+            out.append(self("log_more", n=len(lines) - LOG_LINES))
+        if not lines:
             out.append(self("log_empty"))
         if started > since:
             out.append("\n<i>%s</i>" % self("log_since", a=local_time(started)))
         return "\n".join(out)
 
-    def journal_line(self, row, going):
-        end, name, kind, a, b, sec = row
-        what = self("j_" + kind, a=html.escape(str(a)), b=html.escape(str(b)))
-        line = "%s %s — %s%s" % (ICONS.get(kind, "⚠️"), local_time(end - sec), "<b>%s</b> " % html.escape(name) if name else "", what)
-        if kind == "moved":
-            return line
-        return line + ", " + self.duration(sec) + (" (%s)" % self("now") if going else "")
+    def journal_line(self, icon, ts, name, text):
+        return "%s %s — %s%s" % (icon, local_time(ts), "<b>%s</b> " % html.escape(name) if name else "", text)
+
+    def journal_what(self, row):
+        return self("j_" + row[2], a=html.escape(str(row[3])), b=html.escape(str(row[4])))
+
+    def journal_start(self, row, going=False):
+        text = self.journal_what(row)
+        if going:
+            text += ", %s (%s)" % (self.duration(row[5]), self("now"))
+        return self.journal_line(ICONS.get(row[2], "⚠️"), row[0] - row[5], row[1], text)
+
+    def journal_end(self, row):
+        time_ = self.duration(row[5])
+        if row[2] == "offline":
+            return self.journal_line("🟢", row[0], row[1], self("back", t=time_))
+        return self.journal_line("✅", row[0], row[1], "%s — %s" % (self.journal_what(row), self("fixed", t=time_)))
 
     def status(self, snap, nodes, now):
         if not snap["online"]:
@@ -779,7 +803,8 @@ class Bot:
         self.say(uid, self.status_text(now), reply_markup=self.refresh_key())
 
     def log_message(self, days, now):
-        text = self.lang.journal(self.journal.read(now - days * 86400), self.st["mon"].get("items", {}), self.st["log_start"], days, now)
+        text = self.lang.journal(self.journal.read(now - days * 86400), self.st["mon"].get("items", {}), self.st["log_start"], days, now,
+                                 (snapshot() or {}).get("online"))
         return text, inline([(self.lang("d%d" % d), "log:%d" % d) for d in LOG_DAYS])
 
     def cmd_log(self, uid, _arg, now):

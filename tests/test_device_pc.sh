@@ -211,7 +211,7 @@ test_pc_both_one_line_per_router_with_ping_per_path() {
 	mkdir -p "$(dirname "$HUB_STATE")"
 	printf 'tbilisi\t%s\t30\tmodel=x role=secondary protect=on noupdate=on gp=up lock1=on lock2=off ping=3 ver=0.7.5 exit=149.3.7.185/GE\n' "$(date +%s)" >"$HUB_STATE"
 	out=$(printf 'q\n' | gpg)
-	assert_contains "$out" "Версии: этот ПК gpx 0.9.2 · ПК gpx-hub 0.9.2 · VPS gpx-hub 0.7.4"
+	assert_contains "$out" "Версии: этот ПК gpx 0.9.3 · ПК gpx-hub 0.9.3 · VPS gpx-hub 0.7.4"
 	assert_contains "$out" "ОБН  ВЕРСИЯ  ВЫХОД"
 	assert_contains "$out" "tbilisi        ✓ 3 мс       ✓ 49 мс      ✓   ✓   ✗   ✓    0.7.5   149.3.7.185 GE"
 	[ "$(printf '%s\n' "$out" | grep -c tbilisi)" = 1 ] || fail "router must take one line"
