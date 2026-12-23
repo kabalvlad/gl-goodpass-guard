@@ -141,7 +141,10 @@ El bot funciona en el servidor (`gpx-hub`) y escribe a las personas invitadas cu
 - un router o nodo no está disponible más de 3 minutos, y cuando vuelve;
 - un cliente sale a internet con una IP que no es de ningún nodo o con su propia IP real (fuga);
 - GoodPass no funciona, el candado 1 o 2 está abierto, el ping es alto o un router no responde;
-- un cliente pasó a otro nodo.
+- un cliente pasó a otro nodo;
+- se activaron las actualizaciones de firmware en un router.
+
+Si un nodo está sin conexión, el bot enumera los clientes que salen por él. El ping de un cliente es todo el camino: servidor → router más router → túnel → nodo → internet (`1.1.1.1`); el límite por defecto es 250 ms.
 
 Configuración: cree un bot en @BotFather, ejecute `sudo gpx-hub bot setup` en el servidor y pegue el token. Recibirá un enlace de propietario de un solo uso. Todo se maneja con botones bajo el chat: estado, silencio, ayuda y, para el propietario, invitar, personas y límite de ping. El propietario invita a los demás con el botón «Invitar» (una persona por enlace, 24 horas). A los desconocidos el bot no les responde. Los comandos también funcionan: `/status`, `/mute 12`, `/ping 250`.
 

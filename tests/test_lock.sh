@@ -351,3 +351,15 @@ test_cleanup_without_lock3_changes_nothing() {
 	cmp -s "$SB/before" "$KS_FILE" || fail "rules file changed"
 	assert_not_contains "$(gpg help)" "lock3"
 }
+
+test_summary_tunnel_ping_only_for_clients() {
+	skip_on_busybox ping
+	seed_router
+	echo '19: mptun0: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420' >"$MOCK_OUT/ip_link_show_mptun0"
+	echo 'round-trip min/avg/max = 96.628/97.710/98.555 ms' >"$MOCK_OUT/$(mock_key ping -c 3 -W 2 -I mptun0 1.1.1.1)"
+	echo secondary >"$MOCK_OUT/mptun_tools"
+	assert_contains "$(gpg summary --ping hub.example.org)" "tping=98"
+	assert_contains "$(gpg summary)" "tping=-"
+	echo primary >"$MOCK_OUT/mptun_tools"
+	assert_contains "$(gpg summary --ping hub.example.org)" "tping=-"
+}

@@ -141,7 +141,10 @@ The bot runs on the server (`gpx-hub`) and writes to invited people when:
 - a router or node is unreachable for more than 3 minutes, and when it is back;
 - a client goes online with an IP that is not one of the nodes, or with its own real IP (leak);
 - GoodPass is down, lock 1 or 2 is open, ping is high, a router does not answer;
-- a client moved to another node.
+- a client moved to another node;
+- firmware updates got switched on on a router.
+
+When a node is offline, the bot lists the clients going through it. The ping of a client is the whole path: server → router plus router → tunnel → node → internet (`1.1.1.1`); the default limit is 250 ms.
 
 Setup: create a bot in @BotFather, then run `sudo gpx-hub bot setup` on the server and paste the token. You get a one-time owner link. Everything is done with buttons under the chat: status, silence, help, and for the owner also invite, people and ping limit. The owner invites others with the Invite button (one person per link, 24 hours). Strangers get no answer. Commands work too: `/status`, `/mute 12`, `/ping 250`.
 

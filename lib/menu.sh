@@ -55,9 +55,9 @@ protect_state() {
 }
 
 # Round trip in ms from the router to its meeting server (asked by gpx-hub / the PC).
-summary_ping() { # HOST
+summary_ping() { # HOST [INTERFACE]
 	case "$1" in "" | *[!A-Za-z0-9.:-]* | -*) echo -; return ;; esac
-	ping -c 3 -W 2 "$1" 2>/dev/null | LC_ALL=C awk '/min\/avg/ {split($0, a, "= "); split(a[2], b, "/"); printf "%d", b[2] + 0.5; f = 1} END {if (!f) print "-"}'
+	ping -c 3 -W 2 ${2:+-I "$2"} "$1" 2>/dev/null | LC_ALL=C awk '/min\/avg/ {split($0, a, "= "); split(a[2], b, "/"); printf "%d", b[2] + 0.5; f = 1} END {if (!f) print "-"}'
 }
 
 # Public IP and country as the internet sees it: IP/CC, or "-".
@@ -80,6 +80,12 @@ summary_exit() { # ROLE WAN
 	esac
 }
 
+# Ping of the devices behind a client router: router -> tunnel -> node -> internet (ms or "-").
+TUNNEL_PING_HOST=${TUNNEL_PING_HOST:-1.1.1.1}
+summary_tping() { # ROLE
+	if [ "$1" = secondary ] && tunnel_up; then summary_ping "$TUNNEL_PING_HOST" mptun0; else echo -; fi
+}
+
 # One line for the user computer's / server's router table (gpx summary [--ping HOST]).
 # Older readers take the first fields only: new ones are added at the end.
 router_summary() {
@@ -89,12 +95,13 @@ router_summary() {
 	if tunnel_up; then _gp=up; else _gp=down; fi
 	_role=$(goodpass_identity)
 	_wan=$(summary_ipcc)
-	printf 'model=%s fw=%s role=%s protect=%s noupdate=%s gp=%s lock1=%s lock2=%s ping=%s ver=%s exit=%s wan=%s\n' \
+	printf 'model=%s fw=%s role=%s protect=%s noupdate=%s gp=%s lock1=%s lock2=%s ping=%s ver=%s exit=%s wan=%s tping=%s\n' \
 		"$(tr -d ' \t\r\n' <"$HW_MODEL_FILE" 2>/dev/null || echo ?)" \
 		"$(tr -d ' \t\r\n' </etc/glversion 2>/dev/null || echo ?)" \
 		"$_role" "$(protect_state)" "$_nu" "$_gp" "$(lock1_state)" "$(lock2_state)" \
 		"$(if [ -n "$_ph" ]; then summary_ping "$_ph"; else echo -; fi)" "$GPG_VERSION" \
-		"$(summary_exit "$_role" "$_wan")" "$_wan"
+		"$(summary_exit "$_role" "$_wan")" "$_wan" \
+		"$(if [ -n "$_ph" ]; then summary_tping "$_role"; else echo -; fi)"
 }
 
 qs_noupdate() { if nu_all_listed; then st_on "$(t mn_6)"; else st_off "$(t mn_7)"; fi; }

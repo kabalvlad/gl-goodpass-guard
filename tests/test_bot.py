@@ -60,6 +60,31 @@ class Alerts(unittest.TestCase):
         self.look(60, node_on=False)
         self.assertEqual(self.look(200, node_on=False), [("bad", "n1", "offline")])
 
+    def test_dead_node_names_its_clients(self):
+        self.look(60, node_on=False)
+        self.now += 200
+        _, events = bot.evaluate(self.mon, snap(self.now, node_on=False), 200, self.now)
+        text = bot.Lang("ru").event(events[0], self.mon["nodes"])
+        self.assertIn("нода <b>n1</b> недоступен", text)
+        self.assertIn("Через неё выходят: c1", text)
+
+    def test_no_internet_through_the_node_names_it(self):
+        dead = CLIENT.replace("exit=5.5.5.5/GE", "exit=-")
+        self.look(300, client=dead)
+        self.now += 300
+        _, events = bot.evaluate(self.mon, snap(self.now, client=dead), 200, self.now)
+        self.assertIn("(нода n1)", bot.Lang("ru").event(events[0], self.mon["nodes"]))
+
+    def test_updates_switched_on(self):
+        self.look(300, client=CLIENT + " noupdate=off")
+        self.assertEqual(self.look(300, client=CLIENT + " noupdate=off"), [("bad", "c1", "updates")])
+        self.assertEqual(self.look(300, client=CLIENT + " noupdate=on"), [("fixed", "c1", "updates")])
+
+    def test_ping_limit_counts_the_whole_path(self):
+        self.assertEqual(self.look(300, client=CLIENT + " tping=150"), [])
+        self.look(300, client=CLIENT + " tping=161")
+        self.assertEqual(self.look(300, client=CLIENT + " tping=161"), [("bad", "c1", "ping")])
+
     def test_leak_at_once(self):
         self.assertEqual(self.look(300, client=CLIENT.replace("exit=5.5.5.5/GE", "exit=9.9.9.9/BY")), [("bad", "c1", "leak")])
 
@@ -232,7 +257,7 @@ class People(unittest.TestCase):
         self.press(2, "mute:0")
         self.assertEqual(self.b.st["users"]["2"]["mute"], 0)
         self.press(1, "ping:300")
-        self.assertEqual(self.b.st["ping"], 300)
+        self.assertEqual(self.b.st["limit"], 300)
         for bad in ("ping:1", "ping:x", "mute:-5", "mute:", "", "zzz"):
             self.assertEqual(self.press(1, bad), [])
         self.assertIn("c1", self.press(2, "status")[0][0])
@@ -317,18 +342,20 @@ class Texts(unittest.TestCase):
     def test_every_event_renders(self):
         for code in bot.TEXTS:
             lang = bot.Lang(code)
-            for kind in ("offline", "nogp", "lock1", "lock2", "leak", "exit", "noexit", "ping", "noanswer", "stale"):
+            for kind in ("offline", "nogp", "lock1", "lock2", "leak", "exit", "noexit", "ping", "noanswer", "stale", "updates"):
                 self.assertTrue(lang.event(("bad", "c1", kind, "300", 200), {}))
                 self.assertTrue(lang.event(("fixed", "c1", kind, "300", 4000), {}))
             self.assertTrue(lang.event(("moved", "c1", "", "n1", "n2"), {}))
 
     def test_status_names_each_lock_and_updates(self):
-        client = CLIENT.replace("lock2=on", "lock2=off") + " noupdate=on"
+        client = CLIENT.replace("lock2=on", "lock2=off") + " noupdate=on tping=98"
         s = snap(1000, client=client, node=NODE + " noupdate=off")
         node, router = bot.Lang("ru").status(s, {"n1": "5.5.5.5"}, 1000).split("\n\n")[1:3]
         self.assertIn("Замок 1 ✅ · Замок 2 ❌", router)
         self.assertIn("Обновления: ❌ выключены", router)
         self.assertIn("Выход: 5.5.5.5 GE (нода n1)", router)
+        self.assertIn("Пинг: 138 мс (сервер → роутер 40 + через ноду 98)", router)
+        self.assertIn("Пинг: 90 мс", node)
         self.assertIn("Обновления: ✅ включены", node)
         self.assertNotIn("Замок", node)
 

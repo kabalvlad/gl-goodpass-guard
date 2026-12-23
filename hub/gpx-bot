@@ -28,11 +28,11 @@ LONG_POLL = 25        # s one getUpdates request waits for a message
 OFFLINE_AFTER = 180   # s without a tunnel before "offline" (a reboot takes about 2 min)
 STATUS_FRESH = 900    # s: older status lines say nothing about now
 INVITE_TTL = 86400    # s an invite link works
-PING_LIMIT = 200      # ms, default; /ping changes it
+PING_LIMIT = 250      # ms, default; whole path for a client: server -> router -> node -> internet
 MAX_TEXT = 3900       # Telegram allows 4096 characters
 OUTBOX_MAX = 200
 MUTE_HOURS = (1, 8, 24)
-PING_LIMITS = (100, 150, 200, 300, 500)
+PING_LIMITS = (150, 200, 250, 300, 500)
 # Buttons under the chat: rows of command names; the second part is for owners only.
 KEYS_ALL = (("status",), ("mute", "help"))
 KEYS_ADMIN = (("invite", "users"), ("ping",))
@@ -72,6 +72,8 @@ TEXTS = {
         "ping_ask": "Сейчас порог {n} мс. Предупреждать, если пинг выше:", "sure_del": "Убрать доступ у {a}?", "sure_leave": "Отключиться от бота? Чтобы вернуться, понадобится новая ссылка.",
         "cancel": "Отменено.", "kb": "Управление теперь кнопками внизу.",
         "lockn": "Замок {n}", "upd": "Обновления", "upd_on": "включены", "upd_off": "выключены",
+        "updates": "{w} <b>{r}</b>: обновления прошивки включены",
+        "usedby": "Через неё выходят: {a}", "path": "{a} мс (сервер → роутер {b} + через ноду {c})",
     },
     "en": {
         "node": "node", "router": "router", "ms": "ms", "min": "min", "h": "h",
@@ -104,6 +106,8 @@ TEXTS = {
         "ping_ask": "The limit is {n} ms now. Warn when ping is above:", "sure_del": "Remove access for {a}?", "sure_leave": "Disconnect from the bot? You will need a new link to come back.",
         "cancel": "Cancelled.", "kb": "Use the buttons below from now on.",
         "lockn": "Lock {n}", "upd": "Updates", "upd_on": "on", "upd_off": "off",
+        "updates": "{w} <b>{r}</b>: firmware updates are on",
+        "usedby": "Clients going through it: {a}", "path": "{a} ms (server → router {b} + through the node {c})",
     },
     "zh": {
         "node": "节点", "router": "路由器", "ms": "毫秒", "min": "分钟", "h": "小时",
@@ -136,6 +140,8 @@ TEXTS = {
         "ping_ask": "当前上限 {n} 毫秒。延迟高于以下值时提醒：", "sure_del": "移除 {a} 的权限？", "sure_leave": "断开与机器人的连接？需要新链接才能回来。",
         "cancel": "已取消。", "kb": "现在可以使用下方按钮操作。",
         "lockn": "锁 {n}", "upd": "更新", "upd_on": "已开启", "upd_off": "已关闭",
+        "updates": "{w} <b>{r}</b>：固件更新已开启",
+        "usedby": "经此节点上网：{a}", "path": "{a} 毫秒（服务器 → 路由器 {b} + 经节点 {c}）",
     },
     "es": {
         "node": "nodo", "router": "router", "ms": "ms", "min": "min", "h": "h",
@@ -168,6 +174,8 @@ TEXTS = {
         "ping_ask": "El límite ahora es {n} ms. Avisar si el ping supera:", "sure_del": "¿Quitar el acceso a {a}?", "sure_leave": "¿Desconectarse del bot? Para volver necesitará un enlace nuevo.",
         "cancel": "Cancelado.", "kb": "Ahora se maneja con los botones de abajo.",
         "lockn": "Candado {n}", "upd": "Actualizaciones", "upd_on": "activadas", "upd_off": "desactivadas",
+        "updates": "{w} <b>{r}</b>: las actualizaciones de firmware están activadas",
+        "usedby": "Salen por él: {a}", "path": "{a} ms (servidor → router {b} + por el nodo {c})",
     },
 }
 
@@ -218,6 +226,12 @@ def ip_of(value):
     return "" if ip == "-" else ip
 
 
+def ping_total(st):
+    """ms: server -> router, for a client plus router -> node -> internet; None = not measured"""
+    parts = [int(st[k]) for k in ("ping", "tping") if st.get(k, "-").isdigit()]
+    return sum(parts) if st.get("ping", "-").isdigit() else None
+
+
 # ---- alerts: pure logic, no network ----
 def update_nodes(nodes, snap):
     """Last known public IP of every node: {name: ip}"""
@@ -240,9 +254,11 @@ def router_problems(st, nodes, limit):
     bad = {}
     if st.get("gp") == "down":
         bad["nogp"] = ""
-    ping = st.get("ping", "-")
-    if ping.isdigit() and int(ping) > limit:
+    ping = ping_total(st)
+    if ping is not None and ping > limit:
         bad["ping"] = ping
+    if st.get("noupdate") == "off":
+        bad["updates"] = ""
     if st.get("role") != "secondary":
         return bad
     for lock in ("lock1", "lock2"):
@@ -293,6 +309,7 @@ def evaluate(mon, snap, limit, now):
     type: bad | fixed | moved. The first look adopts what is already wrong silently.
     """
     first = not mon
+    via = {n: v for n, v in mon.get("via", {}).items() if n in snap["online"]}
     nodes = update_nodes(mon.get("nodes", {}), snap)
     found, unknown = current_problems(snap, nodes, limit, now)
     old = mon.get("items", {})
@@ -303,6 +320,10 @@ def evaluate(mon, snap, limit, now):
         item = dict(old.get(key) or {"since": now, "polls": 0, "ts": -1, "sent": False})
         if ts != item["ts"]:
             item.update(ts=ts, polls=item["polls"] + 1)
+        if kind in ("offline", "nogp") and name in nodes:
+            value = ", ".join(sorted(n for n, v in via.items() if v == name))  # clients of this node
+        elif kind == "noexit":
+            value = via.get(name, "")
         item["value"] = value
         if not item["sent"] and (first or confirmed(kind, item, now)):
             item["sent"] = True
@@ -320,7 +341,6 @@ def evaluate(mon, snap, limit, now):
         elif item["sent"]:
             events.append(("fixed", name, kind, item.get("value", ""), now - item["since"]))
     by_ip = {ip: n for n, ip in nodes.items()}
-    via = {n: v for n, v in mon.get("via", {}).items() if n in snap["online"]}
     for name in snap["online"]:
         st = snap["status"].get(name, {})
         node = by_ip.get(ip_of(st.get("exit")))
@@ -356,7 +376,12 @@ class Lang:
             kw["b"] = "—" if kind == "ping" else kw["b"]
             return "✅ <s>%s</s> — %s" % (self(kind, **kw), self("fixed", t=self.duration(b)))
         icon = {"leak": "🚨", "offline": "🔴"}.get(kind, "⚠️")
-        return "%s %s" % (icon, self(kind, **kw))
+        text = "%s %s" % (icon, self(kind, **kw))
+        if kind in ("offline", "nogp") and a:
+            text += ". " + self("usedby", a=kw["a"])
+        elif kind == "noexit" and a:
+            text += " (%s %s)" % (self("node"), kw["a"])
+        return text
 
     def status(self, snap, nodes, now):
         if not snap["online"]:
@@ -383,8 +408,11 @@ class Lang:
         # gpx reports the BLOCK: noupdate=on means updates are off
         updates = {"on": "❌ " + self("upd_off"), "off": "✅ " + self("upd_on")}
         lines.append("%s: %s" % (self("upd"), updates.get(st.get("noupdate"), "❔")))
-        if st.get("ping", "-").isdigit():
-            lines.append("%s: %s %s" % (self("pingw"), st["ping"], self("ms")))
+        total = ping_total(st)
+        if total is not None:
+            split = st.get("tping", "-").isdigit()
+            lines.append("%s: %s" % (self("pingw"), self("path", a=total, b=st["ping"], c=st["tping"]) if split
+                                     else "%d %s" % (total, self("ms"))))
         node = by_ip.get(ip_of(st.get("exit")))
         via = " (%s %s)" % (self("node"), html.escape(node)) if node and node != name else ""
         lines.append("%s: %s%s" % (self("exitw"), html.escape(st.get("exit", "-").replace("/", " ")), via))
@@ -618,7 +646,7 @@ class Bot:
         self.say(uid, "\n".join([self.lang("users")] + lines), **({"reply_markup": inline(*keys)} if keys else {}))
 
     def set_ping(self, value):
-        self.st["ping"] = value
+        self.st["limit"] = value
         return self.lang("pingset", n=value)
 
     def cmd_ping(self, uid, arg, _now):
@@ -626,7 +654,7 @@ class Bot:
             self.say(uid, self.set_ping(int(arg)))
             return
         keys = [(str(n), "ping:%d" % n) for n in PING_LIMITS]
-        self.say(uid, self.lang("ping_ask", n=self.st.get("ping", PING_LIMIT)), reply_markup=inline(keys))
+        self.say(uid, self.lang("ping_ask", n=self.st.get("limit", PING_LIMIT)), reply_markup=inline(keys))
 
     def on_button(self, q, now):
         uid = str(q.get("from", {}).get("id"))
@@ -675,7 +703,7 @@ class Bot:
         snap = snapshot()
         if snap is None:
             return
-        self.st["mon"], events = evaluate(self.st["mon"], snap, self.st.get("ping", PING_LIMIT), now)
+        self.st["mon"], events = evaluate(self.st["mon"], snap, self.st.get("limit", PING_LIMIT), now)
         if events:
             text = "\n".join(self.lang.event(e, self.st["mon"]["nodes"]) for e in events)
             log("alerts: " + ", ".join("%s %s %s" % e[:3] for e in events))
