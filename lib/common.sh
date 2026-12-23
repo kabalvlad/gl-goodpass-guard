@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # Common helpers for gpguard. POSIX sh / busybox ash.
 
-GPG_VERSION="0.8.1"
+GPG_VERSION="0.8.2"
 
 # Paths are overridable so tests can run against a fake root.
 GPG_ROOT=${GPG_ROOT:-/etc/gpguard}

@@ -216,9 +216,9 @@ test_hub_poll_and_list_show_states() {
 	hub poll
 	grep -q "^tbilisi	[0-9]*	[0-9]*	model=mt3000" "$HUB_STATE" || fail "state not written: $(cat "$HUB_STATE")"
 	out=$(hub list)
-	assert_contains "$out" "GP  З1  З2  З3  ОБН  ПИНГ"
-	assert_contains "$out" "GP  З1  З2  З3  ОБН  ПИНГ     ВЕРСИЯ  ВЫХОД"
-	assert_contains "$out" "✓ online   ✓   ✓   ✗   -   ✓    37 мс    0.7.5   149.3.7.185 GE"
+	assert_contains "$out" "GP  З1  З2  ОБН  ПИНГ"
+	assert_contains "$out" "GP  З1  З2  ОБН  ПИНГ     ВЕРСИЯ  ВЫХОД"
+	assert_contains "$out" "✓ online   ✓   ✓   ✗   ✓    37 мс    0.7.5   149.3.7.185 GE"
 	assert_contains "$out" "✗ offline"
 	assert_contains "$out" "мин назад"
 	out=$(hub status)
@@ -325,7 +325,7 @@ test_hub_list_shows_version_and_node_cell() {
 	mkdir -p "$(dirname "$HUB_STATE")"
 	printf 'tbilisi\t%s\t9\tmodel=mt3000 role=primary protect=node noupdate=on gp=up lock1=on lock2=on ping=12 ver=0.7.1\n' "$(date +%s)" >"$HUB_STATE"
 	out=$(hub list)
-	assert_contains "$out" "✓ online   ✓   нода        ✓    12 мс    0.7.1"
+	assert_contains "$out" "✓ online   ✓   нода    ✓    12 мс    0.7.1"
 	printf 'tbilisi\t%s\t9\tmodel=mt3000 role=secondary protect=on noupdate=on\n' "$(date +%s)" >"$HUB_STATE"
 	assert_contains "$(hub list)" "<0.7.1"
 }

@@ -314,3 +314,40 @@ test_hotplug_hook_runs_enforce_only_on_ifup() {
 	i=0; while [ ! -s "$SB/enf" ] && [ $i -lt 50 ]; do i=$((i + 1)); /bin/sleep 0.1; done
 	assert_eq "$(cat "$SB/enf" 2>/dev/null)" "enforce protect enforce"
 }
+
+# gpx 0.8.0-0.8.1 left lock 3 on routers: "gpx update" (old code) calls "protect refresh" (new code)
+test_update_removes_what_lock3_left() {
+	seed_router
+	gpg -y protect lock2 on >/dev/null
+	uci set gpguard.protect.lock3=1
+	uci set gpguard.protect.lock3_until=5
+	cp "$REPO/tests/mocks/generic" "$INITD/gpguard-direct"
+	export LOCK3_STATE="$SB/direct.state"
+	echo state=closed >"$LOCK3_STATE"
+	echo 'iptables -N KS_DIR' >>"$KS_FILE"
+	echo '-A KS_DIR -j REJECT' >"$MOCK_OUT/iptables_-w_-S_KS_DIR"
+	: >"$MOCK_LOG"
+	gpg protect refresh >/dev/null || fail "refresh failed"
+	assert_eq "$(uci_get gpguard.protect.lock3)" ""
+	assert_eq "$(uci_get gpguard.protect.lock3_until)" ""
+	assert_eq "$(uci_get gpguard.protect.lock2)" 1 "lock 2 setting"
+	[ ! -e "$INITD/gpguard-direct" ] || fail "watcher init left"
+	[ ! -e "$LOCK3_STATE" ] || fail "state file left"
+	cmp -s "$REPO/files/firewall.killswitch" "$KS_FILE" || fail "rules file not refreshed"
+	grep -q "gpguard-direct stop" "$MOCK_LOG" || fail "watcher not stopped"
+	grep -q "iptables -w -X KS_DIR" "$MOCK_LOG" || fail "chain not removed"
+	grep -q "KS_FWD" "$MOCK_LOG" && fail "lock 2 chain touched"
+	return 0
+}
+
+test_cleanup_without_lock3_changes_nothing() {
+	seed_router
+	gpg -y protect lock2 on >/dev/null
+	echo '# my own line' >>"$KS_FILE"
+	cp "$KS_FILE" "$SB/before"
+	: >"$MOCK_LOG"
+	rm -f "$MOCK_OUT/iptables_-w_-S_KS_DIR"
+	gpg protect refresh >/dev/null || fail "refresh failed"
+	cmp -s "$SB/before" "$KS_FILE" || fail "rules file changed"
+	assert_not_contains "$(gpg help)" "lock3"
+}

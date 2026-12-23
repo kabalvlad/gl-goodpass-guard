@@ -162,8 +162,6 @@ pc_status_all() {
 
 # "149.3.7.185/GE" -> "149.3.7.185 GE"; gpx before 0.7.5 sends no exit= at all
 exit_label() { case "$1" in "" | -) printf '%s' '-' ;; *) printf '%s' "$1" | tr '/' ' ' ;; esac; }
-# lock 3: open = direct to the node, closed = clients cut off, off / older gpx = "-"
-mark3() { case "$1" in open) printf '✓' ;; closed) printf '⊘' ;; *) printf '%s' '-' ;; esac; }
 mark() { case "$1" in on | up) printf '✓' ;; off | down) printf '✗' ;; partial) printf '!' ;; *) printf '%s' "${1:--}" ;; esac; }
 
 # GP L1 L2 UPD PING cells (same as gpx-hub list)
@@ -176,9 +174,9 @@ status_cells() { # SUMMARY NAME [noping]
 	_pr=$(sum_get protect "$1") _l1=$(sum_get lock1 "$1") _l2=$(sum_get lock2 "$1")
 	[ -n "$_l1" ] || { _l1=$_pr; _l2=$_pr; }
 	if [ "$_pr" = node ]; then
-		_lk=$(pad "$(t st_node)" 12) # a node needs no locks: one cell over the lock columns
+		_lk=$(pad "$(t st_node)" 8) # a node needs no locks: one cell over both columns
 	else
-		_lk="$(pad "$(mark "$_l1")" 4)$(pad "$(mark "$_l2")" 4)$(pad "$(mark3 "$(sum_get lock3 "$1")")" 4)"
+		_lk="$(pad "$(mark "$_l1")" 4)$(pad "$(mark "$_l2")" 4)"
 	fi
 	_pg=$(sum_get ping "$1")
 	case "$_pg" in "" | -) _pg=- ;; *) _pg=$(t st_ms "$_pg") ;; esac

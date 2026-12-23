@@ -27,26 +27,7 @@ else
   done
 fi
 
-# 4) KS_DIR = lock 3: clients go out only while the tunnel runs directly to the node.
-#    Closed unless the watcher (gpguard-direct) wrote state=open; /var/run is empty after boot.
-if [ "$(uci -q get gpguard.protect.lock3)" = 1 ]; then
-  iptables -N KS_DIR 2>/dev/null; iptables -F KS_DIR
-  if ! grep -qx 'state=open' /var/run/gpx-direct.state 2>/dev/null; then
-    iptables -A KS_DIR -o br-+     -j RETURN
-    iptables -A KS_DIR -o wgserver -j RETURN
-    iptables -A KS_DIR -j REJECT
-  fi
-  for i in br-+ wgserver; do
-    iptables -C FORWARD -i "$i" -j KS_DIR 2>/dev/null || iptables -I FORWARD 1 -i "$i" -j KS_DIR
-  done
-else
-  for i in br-+ wgserver; do
-    while iptables -D FORWARD -i "$i" -j KS_DIR 2>/dev/null; do :; done
-  done
-  iptables -F KS_DIR 2>/dev/null; iptables -X KS_DIR 2>/dev/null
-fi
-
-# 5) no IPv6 from clients at all
+# 4) no IPv6 from clients at all
 for i in br-+ wgserver; do
   ip6tables -C FORWARD -i "$i" -j REJECT 2>/dev/null || ip6tables -I FORWARD 1 -i "$i" -j REJECT
 done

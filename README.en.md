@@ -51,7 +51,7 @@ After that just run `gpx`. Change the type from the menu or with `gpx device rou
 
 | Item | What it does |
 |---|---|
-| 1. Protection | Lock 1: no direct lan→wan path. Lock 2 (`KS_FWD`): "tunnel only", works even if lock 1 is opened. DNS lock, IPv6 and UPnP off. Lock 3 (`KS_DIR`, optional): clients have internet only while the tunnel runs **directly to the node**; if GoodPass relays traffic through its servers, the node is gone or changed its IP — everything is closed (closed after a router boot until the watcher sees the direct link). The locks are switched **one by one** — switch one off for N minutes to test the other, it comes back by itself. Check, live test with a "virtual client", per-device traffic (tunnel / bypass) |
+| 1. Protection | Lock 1: no direct lan→wan path. Lock 2 (`KS_FWD`): "tunnel only", works even if lock 1 is opened. DNS lock, IPv6 and UPnP off. The locks are switched **one by one** — switch one off for N minutes to test the other, it comes back by itself. Check, live test with a "virtual client", per-device traffic (tunnel / bypass) |
 | 2. Updates | The router does not check or download updates unless you say so. GoodCloud keeps working |
 | 3. Role | Make an MT3000 a GoodPass node (firmware 4.11.1 does not allow it) or a client, with rollback |
 | 4. SSH access | Permanent tunnel to the meeting server. Connecting takes two copy-pastes |
@@ -117,7 +117,7 @@ So `ssh NAME` works without gpx too. Password login on the router stays. If the 
 router status: 3 min ago (the server asks every 5 min)
 ```
 
-GP — GoodPass tunnel, L1/L2 — locks, L3 — lock 3 (`✓` direct link, `⊘` closed — clients have no internet, `-` off), UPD — updates blocked, PING — from the router to the server. EXIT — the IP and country the devices behind the router go online with: a node shows its own public IP, a client shows the IP at the end of its GoodPass tunnel (that is, its node's IP), so you see which node each client goes through. The router asks `1.1.1.1/cdn-cgi/trace` (Cloudflare); routers need gpx 0.7.5 or newer. Ask right away: item 9 on the server, **o** on the computer (`gpx poll`). Item 2 on the computer also shows OWN IP — the router's own public IP at its provider. The computer takes the same status from the server and runs nothing in the background.
+GP — GoodPass tunnel, L1/L2 — locks, UPD — updates blocked, PING — from the router to the server. EXIT — the IP and country the devices behind the router go online with: a node shows its own public IP, a client shows the IP at the end of its GoodPass tunnel (that is, its node's IP), so you see which node each client goes through. The router asks `1.1.1.1/cdn-cgi/trace` (Cloudflare); routers need gpx 0.7.5 or newer. Ask right away: item 9 on the server, **o** on the computer (`gpx poll`). Item 2 on the computer also shows OWN IP — the router's own public IP at its provider. The computer takes the same status from the server and runs nothing in the background.
 
 **Keys of all devices — one button.** Every device keeps its own key. Private keys are never copied, so losing one device does not open access for the others. The server keeps one list of the public keys of all your devices.
 - Server: `gpx-hub` → **s** puts every key of the list on every router, with its own key and no passwords.
@@ -140,8 +140,7 @@ GP — GoodPass tunnel, L1/L2 — locks, L3 — lock 3 (`✓` direct link, `⊘`
 gpx | gpx device [router|pc|server] | help | version | update [version]
 Computer:  gpx routers [--full] | connect NAME | net-check | key [NAME|all] | update-routers [NAME|all] | poll | sync | direct | reboot-routers [NAME|all]
 Router:    gpx status | check | summary | protect on|off|status | test up|run|down|clients
-           gpx protect lock1|lock2|lock3 on|off [min]   (off 10 = off for 10 minutes)
-           gpx protect direct            lock 3: check the direct link to the node now
+           gpx protect lock1|lock2 on|off [min]   (off 10 = off for 10 minutes)
            gpx noupdate on|off|status | role status|node|client|restore
            gpx link request NAME SERVER[:PORT] | answer 'GPX-OK ...' | on | off | status
 Server:    gpx-hub list | add 'GPX-JOIN ...' | ssh NAME | remove NAME | import NAME PORT | init

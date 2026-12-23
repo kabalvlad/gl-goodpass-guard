@@ -46,7 +46,7 @@ test_cli_help_and_unknown_command() {
 	assert_contains "$out" "gpx noupdate on|off|status"
 	gpg nonsense >/dev/null 2>&1 && fail "unknown command must fail"
 	gpg protect bogus >/dev/null 2>&1 && fail "unknown action must fail"
-	assert_eq "$(gpg version)" "gpx 0.8.1"
+	assert_eq "$(gpg version)" "gpx 0.8.2"
 }
 
 test_status_runs_on_empty_router() {
