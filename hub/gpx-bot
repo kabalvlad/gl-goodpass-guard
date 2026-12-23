@@ -55,7 +55,7 @@ TEXTS = {
         "stale": "Сервер давно не опрашивал роутеры: данные устарели",
         "fixed": "исправлено ({t})", "moved": "{w} <b>{r}</b>: теперь выходит через ноду {b} (было {a})",
         "status": "Состояние роутеров", "age": "опрос {n} мин назад", "off": "не в сети",
-        "nodata": "нет свежих данных", "exitw": "выход", "locks": "замки", "none": "Роутеров пока нет.",
+        "nodata": "нет свежих данных", "exitw": "Выход", "pingw": "Пинг", "none": "Роутеров пока нет.",
         "hello": "Готово, доступ открыт. Сюда будут приходить оповещения о роутерах и нодах.",
         "help": "📊 Состояние — все роутеры и ноды сейчас\n🔕 Тишина — на время выключить оповещения",
         "help_admin": "\n➕ Пригласить — одноразовая ссылка для нового человека\n👥 Люди — кто подключён, убрать доступ\n📶 Порог пинга — с какого значения предупреждать",
@@ -71,6 +71,7 @@ TEXTS = {
         "b_no": "Отмена", "b_leave": "🚪 Отключиться от бота", "mute_ask": "На сколько выключить оповещения?",
         "ping_ask": "Сейчас порог {n} мс. Предупреждать, если пинг выше:", "sure_del": "Убрать доступ у {a}?", "sure_leave": "Отключиться от бота? Чтобы вернуться, понадобится новая ссылка.",
         "cancel": "Отменено.", "kb": "Управление теперь кнопками внизу.",
+        "lockn": "Замок {n}", "upd": "Обновления", "upd_on": "включены", "upd_off": "выключены",
     },
     "en": {
         "node": "node", "router": "router", "ms": "ms", "min": "min", "h": "h",
@@ -86,7 +87,7 @@ TEXTS = {
         "stale": "The server has not polled the routers for a while: data is out of date",
         "fixed": "fixed ({t})", "moved": "{w} <b>{r}</b>: now goes out through node {b} (was {a})",
         "status": "Router status", "age": "polled {n} min ago", "off": "offline",
-        "nodata": "no fresh data", "exitw": "exit", "locks": "locks", "none": "No routers yet.",
+        "nodata": "no fresh data", "exitw": "Exit", "pingw": "Ping", "none": "No routers yet.",
         "hello": "Done, you have access. Router and node alerts will arrive here.",
         "help": "📊 Status — all routers and nodes now\n🔕 Silence — switch alerts off for a while",
         "help_admin": "\n➕ Invite — one-time link for a new person\n👥 People — who has access, remove access\n📶 Ping limit — when to warn",
@@ -102,6 +103,7 @@ TEXTS = {
         "b_no": "Cancel", "b_leave": "🚪 Disconnect from the bot", "mute_ask": "How long should alerts be off?",
         "ping_ask": "The limit is {n} ms now. Warn when ping is above:", "sure_del": "Remove access for {a}?", "sure_leave": "Disconnect from the bot? You will need a new link to come back.",
         "cancel": "Cancelled.", "kb": "Use the buttons below from now on.",
+        "lockn": "Lock {n}", "upd": "Updates", "upd_on": "on", "upd_off": "off",
     },
     "zh": {
         "node": "节点", "router": "路由器", "ms": "毫秒", "min": "分钟", "h": "小时",
@@ -117,7 +119,7 @@ TEXTS = {
         "stale": "服务器很久没有查询路由器：数据已过期",
         "fixed": "已恢复（{t}）", "moved": "{w} <b>{r}</b>：现在经节点 {b} 上网（之前 {a}）",
         "status": "路由器状态", "age": "{n} 分钟前查询", "off": "离线",
-        "nodata": "没有最新数据", "exitw": "出口", "locks": "锁", "none": "还没有路由器。",
+        "nodata": "没有最新数据", "exitw": "出口", "pingw": "延迟", "none": "还没有路由器。",
         "hello": "完成，您已获得访问权限。路由器和节点的提醒会发送到这里。",
         "help": "📊 状态 — 所有路由器和节点的当前状态\n🔕 静音 — 暂时关闭提醒",
         "help_admin": "\n➕ 邀请 — 给新用户的一次性链接\n👥 用户 — 谁有权限，移除权限\n📶 延迟上限 — 何时提醒",
@@ -133,6 +135,7 @@ TEXTS = {
         "b_no": "取消", "b_leave": "🚪 断开与机器人的连接", "mute_ask": "关闭提醒多长时间？",
         "ping_ask": "当前上限 {n} 毫秒。延迟高于以下值时提醒：", "sure_del": "移除 {a} 的权限？", "sure_leave": "断开与机器人的连接？需要新链接才能回来。",
         "cancel": "已取消。", "kb": "现在可以使用下方按钮操作。",
+        "lockn": "锁 {n}", "upd": "更新", "upd_on": "已开启", "upd_off": "已关闭",
     },
     "es": {
         "node": "nodo", "router": "router", "ms": "ms", "min": "min", "h": "h",
@@ -148,7 +151,7 @@ TEXTS = {
         "stale": "El servidor lleva tiempo sin consultar los routers: datos antiguos",
         "fixed": "resuelto ({t})", "moved": "{w} <b>{r}</b>: ahora sale por el nodo {b} (antes {a})",
         "status": "Estado de los routers", "age": "consultado hace {n} min", "off": "sin conexión",
-        "nodata": "sin datos recientes", "exitw": "salida", "locks": "candados", "none": "Aún no hay routers.",
+        "nodata": "sin datos recientes", "exitw": "Salida", "pingw": "Ping", "none": "Aún no hay routers.",
         "hello": "Listo, ya tiene acceso. Aquí llegarán los avisos de routers y nodos.",
         "help": "📊 Estado — todos los routers y nodos ahora\n🔕 Silencio — desactivar los avisos un tiempo",
         "help_admin": "\n➕ Invitar — enlace de un solo uso para otra persona\n👥 Personas — quién tiene acceso, quitar acceso\n📶 Límite de ping — cuándo avisar",
@@ -164,6 +167,7 @@ TEXTS = {
         "b_no": "Cancelar", "b_leave": "🚪 Desconectarse del bot", "mute_ask": "¿Cuánto tiempo sin avisos?",
         "ping_ask": "El límite ahora es {n} ms. Avisar si el ping supera:", "sure_del": "¿Quitar el acceso a {a}?", "sure_leave": "¿Desconectarse del bot? Para volver necesitará un enlace nuevo.",
         "cancel": "Cancelado.", "kb": "Ahora se maneja con los botones de abajo.",
+        "lockn": "Candado {n}", "upd": "Actualizaciones", "upd_on": "activadas", "upd_off": "desactivadas",
     },
 }
 
@@ -372,19 +376,20 @@ class Lang:
             return "\n🔴 %s — %s" % (head, self("off"))
         if not st or "model" not in st or now - st["ts"] > STATUS_FRESH:
             return "\n🟡 %s — %s" % (head, self("nodata"))
-        mark = {"on": "✓", "up": "✓", "off": "✗", "down": "✗"}
-        parts = ["GoodPass " + mark.get(st.get("gp"), "?")]
-        if st.get("role") == "secondary":
-            parts.append("%s %s%s" % (self("locks"), mark.get(st.get("lock1"), "?"), mark.get(st.get("lock2"), "?")))
+        mark = {"on": "✅", "up": "✅", "off": "❌", "down": "❌"}
+        lines = ["GoodPass " + mark.get(st.get("gp"), "❔")]
+        if st.get("role") == "secondary":  # a node needs no locks
+            lines.append(" · ".join("%s %s" % (self("lockn", n=n), mark.get(st.get("lock%d" % n), "❔")) for n in (1, 2)))
+        # gpx reports the BLOCK: noupdate=on means updates are off
+        updates = {"on": "❌ " + self("upd_off"), "off": "✅ " + self("upd_on")}
+        lines.append("%s: %s" % (self("upd"), updates.get(st.get("noupdate"), "❔")))
         if st.get("ping", "-").isdigit():
-            parts.append("%s %s" % (st["ping"], self("ms")))
-        ip = ip_of(st.get("exit"))
-        node = by_ip.get(ip)
-        via = " (%s)" % html.escape(node) if node and node != name else ""
+            lines.append("%s: %s %s" % (self("pingw"), st["ping"], self("ms")))
+        node = by_ip.get(ip_of(st.get("exit")))
+        via = " (%s %s)" % (self("node"), html.escape(node)) if node and node != name else ""
+        lines.append("%s: %s%s" % (self("exitw"), html.escape(st.get("exit", "-").replace("/", " ")), via))
         ok = not router_problems(st, nodes, 10 ** 6)
-        return "\n%s %s\n%s\n%s: %s%s" % (
-            "🟢" if ok else "⚠️", head, " · ".join(parts), self("exitw"),
-            html.escape(st.get("exit", "-").replace("/", " ")), via)
+        return "\n%s %s\n%s" % ("🟢" if ok else "⚠️", head, "\n".join(lines))
 
 
 # ---- Telegram ----

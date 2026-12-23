@@ -322,6 +322,16 @@ class Texts(unittest.TestCase):
                 self.assertTrue(lang.event(("fixed", "c1", kind, "300", 4000), {}))
             self.assertTrue(lang.event(("moved", "c1", "", "n1", "n2"), {}))
 
+    def test_status_names_each_lock_and_updates(self):
+        client = CLIENT.replace("lock2=on", "lock2=off") + " noupdate=on"
+        s = snap(1000, client=client, node=NODE + " noupdate=off")
+        node, router = bot.Lang("ru").status(s, {"n1": "5.5.5.5"}, 1000).split("\n\n")[1:3]
+        self.assertIn("Замок 1 ✅ · Замок 2 ❌", router)
+        self.assertIn("Обновления: ❌ выключены", router)
+        self.assertIn("Выход: 5.5.5.5 GE (нода n1)", router)
+        self.assertIn("Обновления: ✅ включены", node)
+        self.assertNotIn("Замок", node)
+
     def test_error_text_has_no_token(self):
         with self.assertRaises(bot.ApiError) as e:
             api = bot.Api("SECRET")
