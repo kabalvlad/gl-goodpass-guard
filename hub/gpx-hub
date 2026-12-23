@@ -803,6 +803,7 @@ hub_install() {
 	[ -f "$HUB_CONF" ] || hub_init
 	# an update keeps routers, tunnels and ~/.ssh/config as they are
 	hub_poll_install
+	hub_bot_stash
 	hub_bot_refresh
 	say "$(t hub_38)"
 }
@@ -814,9 +815,19 @@ HUB_BOT_TOKEN="$HUB_DIR/bot.token" # root only; the service gets it through syst
 HUB_BOT_OWNER="$HUB_DIR/bot.owner" # "SHA256 EXPIRES" of the one-time owner link
 HUB_BOT_LINK_TTL=86400
 
-# Copy the program and its unit from this checkout, or download them.
+HUB_SHARE=$(dirname "$HUB_LANG_INST")
+
+# "gpx-hub install" from a checkout keeps the bot files of the same version for "bot setup".
+hub_bot_stash() {
+	_src=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
+	[ "$_src" != "$HUB_SHARE" ] && [ -f "$_src/gpx-bot.service" ] || return 0
+	mkdir -p "$HUB_SHARE" && cp "$_src/gpx-bot" "$_src/gpx-bot.service" "$HUB_SHARE/"
+}
+
+# Take the program and its unit from this checkout or the installed copy, else download them.
 hub_bot_files() {
 	_src=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
+	[ -f "$_src/gpx-bot.service" ] || _src=$HUB_SHARE
 	for _f in gpx-bot gpx-bot.service; do
 		case "$_f" in gpx-bot) _to=$HUB_BOT_BIN ;; *) _to=$HUB_BOT_UNIT ;; esac
 		if [ -f "$_src/gpx-bot.service" ] && [ -f "$_src/$_f" ]; then

@@ -478,3 +478,17 @@ test_hub_bot_off_removes_it() {
 		[ ! -e "$f" ] || fail "$f left"
 	done
 }
+
+# the installed gpx-hub is alone in /usr/local/bin: the bot files come from its share directory
+test_hub_bot_setup_from_the_installed_copy() {
+	mkdir -p "$HUB_DIR"
+	printf 'HUB_HOST=h.example.org\nHUB_SSH_PORT=22\nHUB_LANG=ru\n' >"$HUB_DIR/hub.conf"
+	export HUB_LANG_INST="$SB/share/lang"
+	hub install >/dev/null
+	: >"$MOCK_LOG"
+	echo '{"ok":true,"result":{"username":"mybot"}}' | bot_api_says
+	echo "$BOT_TOK" | $SHELL_UNDER_TEST "$HUB_BIN" bot setup >/dev/null 2>&1 || fail "setup failed"
+	cmp -s "$REPO/hub/gpx-bot" "$HUB_BOT_BIN" || fail "bot not installed"
+	grep -q "githubusercontent" "$MOCK_LOG" && fail "must not download"
+	return 0
+}
