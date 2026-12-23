@@ -143,7 +143,7 @@ The bot runs on the server (`gpx-hub`) and writes to invited people when:
 - GoodPass is down, lock 1 or 2 is open, ping is high, a router does not answer;
 - a client moved to another node.
 
-Setup: create a bot in @BotFather, then run `sudo gpx-hub bot setup` on the server and paste the token. You get a one-time owner link. The owner invites others with `/invite` (one person per link, 24 hours). Strangers get no answer. Commands: `/status`, `/mute 8`, `/leave`, for the owner `/invite`, `/users`, `/ping 200`.
+Setup: create a bot in @BotFather, then run `sudo gpx-hub bot setup` on the server and paste the token. You get a one-time owner link. Everything is done with buttons under the chat: status, silence, help, and for the owner also invite, people and ping limit. The owner invites others with the Invite button (one person per link, 24 hours). Strangers get no answer. Commands work too: `/status`, `/mute 12`, `/ping 250`.
 
 The bot is a separate service, `gpx-bot`, without root rights: it only reads the status and never logs in to routers. The token is in `/etc/gpx-hub/bot.token` (root only). Needs python3 and systemd 247+. Data is refreshed every 5 minutes, tunnels are checked every minute. If the server itself is down, there are no alerts.
 

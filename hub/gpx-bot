@@ -31,6 +31,11 @@ INVITE_TTL = 86400    # s an invite link works
 PING_LIMIT = 200      # ms, default; /ping changes it
 MAX_TEXT = 3900       # Telegram allows 4096 characters
 OUTBOX_MAX = 200
+MUTE_HOURS = (1, 8, 24)
+PING_LIMITS = (100, 150, 200, 300, 500)
+# Buttons under the chat: rows of command names; the second part is for owners only.
+KEYS_ALL = (("status",), ("mute", "help"))
+KEYS_ADMIN = (("invite", "users"), ("ping",))
 # How many router polls (one every 5 min) must agree before the alert goes out.
 POLLS_NEEDED = {"leak": 1, "lock1": 1, "lock2": 1}
 POLLS_DEFAULT = 2
@@ -52,14 +57,20 @@ TEXTS = {
         "status": "Состояние роутеров", "age": "опрос {n} мин назад", "off": "не в сети",
         "nodata": "нет свежих данных", "exitw": "выход", "locks": "замки", "none": "Роутеров пока нет.",
         "hello": "Готово, доступ открыт. Сюда будут приходить оповещения о роутерах и нодах.",
-        "help": "/status — состояние роутеров\n/mute 8 — без оповещений 8 часов (0 — включить)\n/leave — отключиться от бота",
-        "help_admin": "\n\nДля владельца:\n/invite — одноразовая ссылка для нового человека\n/users — кто подключён, убрать доступ\n/ping 200 — порог высокого пинга, мс",
+        "help": "📊 Состояние — все роутеры и ноды сейчас\n🔕 Тишина — на время выключить оповещения",
+        "help_admin": "\n➕ Пригласить — одноразовая ссылка для нового человека\n👥 Люди — кто подключён, убрать доступ\n📶 Порог пинга — с какого значения предупреждать",
         "invite": "Ссылка на одного человека, работает 24 часа и один раз. Перешлите её лично:\n{a}",
         "users": "Доступ есть у:", "owner": "владелец", "del": "Убрать: {a}", "deleted": "Доступ убран: {a}",
         "joined": "Подключился новый человек: {a}", "muted": "Оповещения выключены на {n} ч.", "unmuted": "Оповещения включены.",
         "bye": "Вы отключены. Чтобы вернуться, нужна новая ссылка.", "last": "Вы единственный владелец: отключиться нельзя.",
         "pingset": "Порог пинга: {n} мс", "c_status": "Состояние роутеров", "c_mute": "Тишина на N часов",
         "c_help": "Справка", "c_invite": "Пригласить человека", "c_users": "Кто подключён", "c_ping": "Порог пинга",
+        "b_status": "📊 Состояние", "b_mute": "🔕 Тишина", "b_help": "❓ Справка",
+        "b_invite": "➕ Пригласить", "b_users": "👥 Люди", "b_ping": "📶 Порог пинга",
+        "b_refresh": "🔄 Обновить", "b_on": "🔔 Включить оповещения", "b_yes": "Да",
+        "b_no": "Отмена", "b_leave": "🚪 Отключиться от бота", "mute_ask": "На сколько выключить оповещения?",
+        "ping_ask": "Сейчас порог {n} мс. Предупреждать, если пинг выше:", "sure_del": "Убрать доступ у {a}?", "sure_leave": "Отключиться от бота? Чтобы вернуться, понадобится новая ссылка.",
+        "cancel": "Отменено.", "kb": "Управление теперь кнопками внизу.",
     },
     "en": {
         "node": "node", "router": "router", "ms": "ms", "min": "min", "h": "h",
@@ -77,14 +88,20 @@ TEXTS = {
         "status": "Router status", "age": "polled {n} min ago", "off": "offline",
         "nodata": "no fresh data", "exitw": "exit", "locks": "locks", "none": "No routers yet.",
         "hello": "Done, you have access. Router and node alerts will arrive here.",
-        "help": "/status — router status\n/mute 8 — no alerts for 8 hours (0 — back on)\n/leave — disconnect from the bot",
-        "help_admin": "\n\nFor the owner:\n/invite — one-time link for a new person\n/users — who has access, remove access\n/ping 200 — high ping limit, ms",
+        "help": "📊 Status — all routers and nodes now\n🔕 Silence — switch alerts off for a while",
+        "help_admin": "\n➕ Invite — one-time link for a new person\n👥 People — who has access, remove access\n📶 Ping limit — when to warn",
         "invite": "Link for one person, works for 24 hours and only once. Send it privately:\n{a}",
         "users": "People with access:", "owner": "owner", "del": "Remove: {a}", "deleted": "Access removed: {a}",
         "joined": "New person connected: {a}", "muted": "Alerts are off for {n} h.", "unmuted": "Alerts are on.",
         "bye": "You are disconnected. You need a new link to come back.", "last": "You are the only owner: cannot leave.",
         "pingset": "Ping limit: {n} ms", "c_status": "Router status", "c_mute": "Silence for N hours",
         "c_help": "Help", "c_invite": "Invite a person", "c_users": "Who has access", "c_ping": "Ping limit",
+        "b_status": "📊 Status", "b_mute": "🔕 Silence", "b_help": "❓ Help",
+        "b_invite": "➕ Invite", "b_users": "👥 People", "b_ping": "📶 Ping limit",
+        "b_refresh": "🔄 Refresh", "b_on": "🔔 Alerts on", "b_yes": "Yes",
+        "b_no": "Cancel", "b_leave": "🚪 Disconnect from the bot", "mute_ask": "How long should alerts be off?",
+        "ping_ask": "The limit is {n} ms now. Warn when ping is above:", "sure_del": "Remove access for {a}?", "sure_leave": "Disconnect from the bot? You will need a new link to come back.",
+        "cancel": "Cancelled.", "kb": "Use the buttons below from now on.",
     },
     "zh": {
         "node": "节点", "router": "路由器", "ms": "毫秒", "min": "分钟", "h": "小时",
@@ -102,14 +119,20 @@ TEXTS = {
         "status": "路由器状态", "age": "{n} 分钟前查询", "off": "离线",
         "nodata": "没有最新数据", "exitw": "出口", "locks": "锁", "none": "还没有路由器。",
         "hello": "完成，您已获得访问权限。路由器和节点的提醒会发送到这里。",
-        "help": "/status — 路由器状态\n/mute 8 — 8 小时内不提醒（0 — 恢复）\n/leave — 断开与机器人的连接",
-        "help_admin": "\n\n所有者：\n/invite — 给新用户的一次性链接\n/users — 谁有权限，移除权限\n/ping 200 — 高延迟上限，毫秒",
+        "help": "📊 状态 — 所有路由器和节点的当前状态\n🔕 静音 — 暂时关闭提醒",
+        "help_admin": "\n➕ 邀请 — 给新用户的一次性链接\n👥 用户 — 谁有权限，移除权限\n📶 延迟上限 — 何时提醒",
         "invite": "仅供一人使用的链接，24 小时内有效且只能用一次。请私下发送：\n{a}",
         "users": "有权限的人：", "owner": "所有者", "del": "移除：{a}", "deleted": "已移除权限：{a}",
         "joined": "新用户已连接：{a}", "muted": "提醒已关闭 {n} 小时。", "unmuted": "提醒已开启。",
         "bye": "您已断开。需要新链接才能回来。", "last": "您是唯一的所有者：无法断开。",
         "pingset": "延迟上限：{n} 毫秒", "c_status": "路由器状态", "c_mute": "静音 N 小时",
         "c_help": "帮助", "c_invite": "邀请用户", "c_users": "谁有权限", "c_ping": "延迟上限",
+        "b_status": "📊 状态", "b_mute": "🔕 静音", "b_help": "❓ 帮助",
+        "b_invite": "➕ 邀请", "b_users": "👥 用户", "b_ping": "📶 延迟上限",
+        "b_refresh": "🔄 刷新", "b_on": "🔔 开启提醒", "b_yes": "是",
+        "b_no": "取消", "b_leave": "🚪 断开与机器人的连接", "mute_ask": "关闭提醒多长时间？",
+        "ping_ask": "当前上限 {n} 毫秒。延迟高于以下值时提醒：", "sure_del": "移除 {a} 的权限？", "sure_leave": "断开与机器人的连接？需要新链接才能回来。",
+        "cancel": "已取消。", "kb": "现在可以使用下方按钮操作。",
     },
     "es": {
         "node": "nodo", "router": "router", "ms": "ms", "min": "min", "h": "h",
@@ -127,14 +150,20 @@ TEXTS = {
         "status": "Estado de los routers", "age": "consultado hace {n} min", "off": "sin conexión",
         "nodata": "sin datos recientes", "exitw": "salida", "locks": "candados", "none": "Aún no hay routers.",
         "hello": "Listo, ya tiene acceso. Aquí llegarán los avisos de routers y nodos.",
-        "help": "/status — estado de los routers\n/mute 8 — sin avisos 8 horas (0 — activar)\n/leave — desconectarse del bot",
-        "help_admin": "\n\nPara el propietario:\n/invite — enlace de un solo uso para otra persona\n/users — quién tiene acceso, quitar acceso\n/ping 200 — límite de ping alto, ms",
+        "help": "📊 Estado — todos los routers y nodos ahora\n🔕 Silencio — desactivar los avisos un tiempo",
+        "help_admin": "\n➕ Invitar — enlace de un solo uso para otra persona\n👥 Personas — quién tiene acceso, quitar acceso\n📶 Límite de ping — cuándo avisar",
         "invite": "Enlace para una persona, válido 24 horas y una sola vez. Envíelo en privado:\n{a}",
         "users": "Tienen acceso:", "owner": "propietario", "del": "Quitar: {a}", "deleted": "Acceso retirado: {a}",
         "joined": "Se conectó una persona nueva: {a}", "muted": "Avisos desactivados {n} h.", "unmuted": "Avisos activados.",
         "bye": "Está desconectado. Para volver necesita un enlace nuevo.", "last": "Es el único propietario: no puede salir.",
         "pingset": "Límite de ping: {n} ms", "c_status": "Estado de los routers", "c_mute": "Silencio N horas",
         "c_help": "Ayuda", "c_invite": "Invitar a una persona", "c_users": "Quién tiene acceso", "c_ping": "Límite de ping",
+        "b_status": "📊 Estado", "b_mute": "🔕 Silencio", "b_help": "❓ Ayuda",
+        "b_invite": "➕ Invitar", "b_users": "👥 Personas", "b_ping": "📶 Límite de ping",
+        "b_refresh": "🔄 Actualizar", "b_on": "🔔 Activar avisos", "b_yes": "Sí",
+        "b_no": "Cancelar", "b_leave": "🚪 Desconectarse del bot", "mute_ask": "¿Cuánto tiempo sin avisos?",
+        "ping_ask": "El límite ahora es {n} ms. Avisar si el ping supera:", "sure_del": "¿Quitar el acceso a {a}?", "sure_leave": "¿Desconectarse del bot? Para volver necesitará un enlace nuevo.",
+        "cancel": "Cancelado.", "kb": "Ahora se maneja con los botones de abajo.",
     },
 }
 
@@ -386,6 +415,20 @@ class Api:
             raise ApiError(type(e).__name__) from None
 
 
+def inline(*rows):
+    """Buttons inside a message: rows of (text, callback data)"""
+    return {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in rows if row]}
+
+
+def button_command(text):
+    """A press of a keyboard button arrives as its text. Any language: it may have been changed."""
+    for texts in TEXTS.values():
+        for name in sum(KEYS_ALL + KEYS_ADMIN, ()):
+            if text == texts["b_" + name]:
+                return "/" + name
+    return ""
+
+
 def digest(code):
     return hashlib.sha256(code.encode()).hexdigest()
 
@@ -413,6 +456,28 @@ class Bot:
         self.st["outbox"] = (self.st["outbox"] + [
             {"chat_id": int(chat), "text": part, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}, **extra}
             for part in split_text(text)])[-OUTBOX_MAX:]
+
+    def keyboard(self, uid):
+        rows = KEYS_ALL + (KEYS_ADMIN if self.st["users"][uid]["admin"] else ())
+        return {"keyboard": [[{"text": self.lang("b_" + n)} for n in row] for row in rows],
+                "resize_keyboard": True, "is_persistent": True}
+
+    def greet_old_users(self):
+        """People who joined before the buttons appeared get them once."""
+        for uid, user in self.st["users"].items():
+            if not user.get("kb"):
+                user["kb"] = True
+                self.say(uid, self.lang("kb"), reply_markup=self.keyboard(uid))
+
+    def edit(self, q, text, markup=None):
+        """Replace the message the pressed button belongs to."""
+        msg = q.get("message") or {}
+        try:
+            self.api("editMessageText", chat_id=q["from"]["id"], message_id=msg.get("message_id", 0), text=text,
+                     parse_mode="HTML", link_preview_options={"is_disabled": True}, **({"reply_markup": markup} if markup else {}))
+        except ApiError as e:
+            if e.code != 400:  # 400: the text is the same as before
+                log("editMessageText: %s" % e)
 
     def flush(self):
         """Send what waits; without network it stays and goes out later."""
@@ -459,11 +524,11 @@ class Bot:
             return
         known = self.st["users"].get(uid, {})
         label = " ".join(filter(None, [person.get("first_name"), "@" + person["username"] if person.get("username") else ""]))
-        self.st["users"][uid] = {"name": label or uid, "admin": admin or known.get("admin", False), "mute": 0}
+        self.st["users"][uid] = {"name": label or uid, "admin": admin or known.get("admin", False), "mute": 0, "kb": True}
         self.save()
         log("user joined, admin=%s" % admin)
         self.set_commands(uid, self.st["users"][uid]["admin"])
-        self.say(uid, self.lang("hello"))
+        self.say(uid, self.lang("hello"), reply_markup=self.keyboard(uid))
         self.help(uid)
         for a in self.admins():
             if a != uid:
@@ -480,7 +545,8 @@ class Bot:
 
     # -- commands --
     def help(self, uid):
-        self.say(uid, self.lang("help") + (self.lang("help_admin") if self.st["users"][uid]["admin"] else ""))
+        text = self.lang("help") + (self.lang("help_admin") if self.st["users"][uid]["admin"] else "")
+        self.say(uid, text, reply_markup=inline([(self.lang("b_leave"), "leave")]))
 
     def on_message(self, msg, now):
         person, chat = msg.get("from", {}), msg.get("chat", {})
@@ -496,30 +562,43 @@ class Bot:
         user = self.st["users"].get(uid)
         if not user:
             return  # strangers get no answer at all
-        common = {"/status": self.cmd_status, "/mute": self.cmd_mute, "/leave": self.cmd_leave}
+        common = {"/status": self.cmd_status, "/mute": self.cmd_mute, "/leave": self.ask_leave}
         owner = {"/invite": self.cmd_invite, "/users": self.cmd_users, "/ping": self.cmd_ping}
+        cmd = button_command(msg.get("text") or "") or cmd
         action = common.get(cmd) or (owner.get(cmd) if user["admin"] else None)
         if action:
             action(uid, arg, now)
         else:
             self.help(uid)
 
-    def cmd_status(self, uid, _arg, now):
+    def status_text(self, now):
         snap = snapshot()
-        nodes = update_nodes(self.st["mon"].get("nodes", {}), snap) if snap else {}
-        self.say(uid, self.lang.status(snap, nodes, now) if snap else self.lang("nodata"))
+        if not snap:
+            return self.lang("nodata")
+        return self.lang.status(snap, update_nodes(self.st["mon"].get("nodes", {}), snap), now)
+
+    def refresh_key(self):
+        return inline([(self.lang("b_refresh"), "status")])
+
+    def cmd_status(self, uid, _arg, now):
+        self.say(uid, self.status_text(now), reply_markup=self.refresh_key())
+
+    def set_mute(self, uid, hours, now):
+        self.st["users"][uid]["mute"] = now + hours * 3600 if hours else 0
+        return self.lang("muted", n=hours) if hours else self.lang("unmuted")
 
     def cmd_mute(self, uid, arg, now):
-        hours = min(int(arg), 720) if arg.isascii() and arg.isdigit() else 8
-        self.st["users"][uid]["mute"] = now + hours * 3600 if hours else 0
-        self.say(uid, self.lang("muted", n=hours) if hours else self.lang("unmuted"))
-
-    def cmd_leave(self, uid, _arg, _now):
-        if self.admins() == [uid]:
-            self.say(uid, self.lang("last"))
+        if arg.isascii() and arg.isdigit():
+            self.say(uid, self.set_mute(uid, min(int(arg), 720), now))
             return
-        self.drop(uid)
-        self.say(uid, self.lang("bye"))
+        hours = [("%d %s" % (h, self.lang("h")), "mute:%d" % h) for h in MUTE_HOURS]
+        self.say(uid, self.lang("mute_ask"), reply_markup=inline(hours, [(self.lang("b_on"), "mute:0")]))
+
+    def ask_leave(self, uid, _arg, _now):
+        self.say(uid, self.lang("sure_leave"), reply_markup=self.yes_no("leaveyes"))
+
+    def yes_no(self, data):
+        return inline([(self.lang("b_yes"), data), (self.lang("b_no"), "cancel")])
 
     def cmd_invite(self, uid, _arg, now):
         code = secrets.token_urlsafe(24)
@@ -530,25 +609,61 @@ class Bot:
     def cmd_users(self, uid, _arg, _now):
         users = self.st["users"]
         lines = ["• %s%s" % (html.escape(u["name"]), " — " + self.lang("owner") if u["admin"] else "") for u in users.values()]
-        keys = [[{"text": self.lang("del", a=u["name"][:40]), "callback_data": "del:" + i}] for i, u in users.items() if i != uid]
-        self.say(uid, "\n".join([self.lang("users")] + lines), **({"reply_markup": {"inline_keyboard": keys}} if keys else {}))
+        keys = [[(self.lang("del", a=u["name"][:40]), "del:" + i)] for i, u in users.items() if i != uid]
+        self.say(uid, "\n".join([self.lang("users")] + lines), **({"reply_markup": inline(*keys)} if keys else {}))
+
+    def set_ping(self, value):
+        self.st["ping"] = value
+        return self.lang("pingset", n=value)
 
     def cmd_ping(self, uid, arg, _now):
         if arg.isascii() and arg.isdigit() and 10 <= int(arg) <= 5000:
-            self.st["ping"] = int(arg)
-        self.say(uid, self.lang("pingset", n=self.st.get("ping", PING_LIMIT)))
-
-    def on_button(self, q):
-        uid, data = str(q.get("from", {}).get("id")), q.get("data") or ""
-        if uid not in self.admins() or not data.startswith("del:") or data[4:] == uid:
+            self.say(uid, self.set_ping(int(arg)))
             return
-        gone = self.drop(data[4:])
+        keys = [(str(n), "ping:%d" % n) for n in PING_LIMITS]
+        self.say(uid, self.lang("ping_ask", n=self.st.get("ping", PING_LIMIT)), reply_markup=inline(keys))
+
+    def on_button(self, q, now):
+        uid = str(q.get("from", {}).get("id"))
+        user = self.st["users"].get(uid)
+        if not user:
+            return
         try:
             self.api("answerCallbackQuery", callback_query_id=q["id"])
         except ApiError as e:
             log("answerCallbackQuery: %s" % e)
-        if gone:
-            self.say(uid, self.lang("deleted", a=html.escape(gone["name"])))
+        name, _, arg = (q.get("data") or "").partition(":")
+        if name == "status":
+            self.edit(q, self.status_text(now), self.refresh_key())
+        elif name == "mute" and arg in [str(h) for h in (0,) + MUTE_HOURS]:
+            self.edit(q, self.set_mute(uid, int(arg), now))
+        elif name == "cancel":
+            self.edit(q, self.lang("cancel"))
+        elif name == "leave":
+            self.ask_leave(uid, "", now)
+        elif name == "leaveyes":
+            self.leave(uid, q)
+        elif user["admin"]:
+            self.on_owner_button(uid, name, arg, q)
+
+    def leave(self, uid, q):
+        if self.admins() == [uid]:
+            self.edit(q, self.lang("last"))
+            return
+        self.edit(q, self.lang("bye"))
+        self.drop(uid)
+        self.say(uid, self.lang("bye"), reply_markup={"remove_keyboard": True})
+
+    def on_owner_button(self, uid, name, arg, q):
+        if name == "ping" and arg in [str(n) for n in PING_LIMITS]:
+            self.edit(q, self.set_ping(int(arg)))
+        elif name in ("del", "delyes") and arg != uid and arg in self.st["users"]:
+            label = html.escape(self.st["users"][arg]["name"])
+            if name == "del":
+                self.edit(q, self.lang("sure_del", a=label), self.yes_no("delyes:" + arg))
+            else:
+                self.drop(arg)
+                self.edit(q, self.lang("deleted", a=label))
 
     # -- main loop --
     def check(self, now):
@@ -574,13 +689,14 @@ class Bot:
                 if "message" in up:
                     self.on_message(up["message"], int(time.time()))
                 elif "callback_query" in up:
-                    self.on_button(up["callback_query"])
+                    self.on_button(up["callback_query"], int(time.time()))
             except (KeyError, TypeError, ValueError) as e:
                 log("bad update skipped: %s" % type(e).__name__)
             self.save()
 
     def run(self):
         next_check = 0
+        self.greet_old_users()
         while True:
             try:
                 if not self.name:

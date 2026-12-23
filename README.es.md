@@ -143,7 +143,7 @@ El bot funciona en el servidor (`gpx-hub`) y escribe a las personas invitadas cu
 - GoodPass no funciona, el candado 1 o 2 está abierto, el ping es alto o un router no responde;
 - un cliente pasó a otro nodo.
 
-Configuración: cree un bot en @BotFather, ejecute `sudo gpx-hub bot setup` en el servidor y pegue el token. Recibirá un enlace de propietario de un solo uso. El propietario invita a los demás con `/invite` (una persona por enlace, 24 horas). A los desconocidos el bot no les responde. Comandos: `/status`, `/mute 8`, `/leave`, para el propietario `/invite`, `/users`, `/ping 200`.
+Configuración: cree un bot en @BotFather, ejecute `sudo gpx-hub bot setup` en el servidor y pegue el token. Recibirá un enlace de propietario de un solo uso. Todo se maneja con botones bajo el chat: estado, silencio, ayuda y, para el propietario, invitar, personas y límite de ping. El propietario invita a los demás con el botón «Invitar» (una persona por enlace, 24 horas). A los desconocidos el bot no les responde. Los comandos también funcionan: `/status`, `/mute 12`, `/ping 250`.
 
 El bot es un servicio aparte, `gpx-bot`, sin permisos de root: solo lee el estado y nunca entra en los routers. El token está en `/etc/gpx-hub/bot.token` (solo root). Requiere python3 y systemd 247+. Los datos se actualizan cada 5 minutos y los túneles se comprueban cada minuto. Si el propio servidor no funciona, no hay avisos.
 

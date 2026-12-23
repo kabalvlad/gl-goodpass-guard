@@ -177,14 +177,72 @@ class People(unittest.TestCase):
         self.send(1, "/start owner-code")
         self.assertEqual(self.send(1, "/status", chat="group"), [])
 
-    def test_only_owner_removes_people(self):
+    def press(self, uid, data):
+        """Press a button in a message -> texts of the edited message and its buttons"""
+        self.api.sent = []
+        self.b.on_button({"id": "x", "from": {"id": uid}, "message": {"message_id": 5}, "data": data}, self.now)
+        return [(p["text"], p.get("reply_markup")) for m, p in self.api.sent if m == "editMessageText"]
+
+    def two_people(self):
         self.send(1, "/start owner-code")
         self.send(2, "/start " + self.invite())
-        self.b.on_button({"id": "x", "from": {"id": 2}, "data": "del:1"})
+
+    def test_only_owner_removes_people_and_is_asked_first(self):
+        self.two_people()
+        for data in ("del:1", "delyes:1", "ping:500"):
+            self.assertEqual(self.press(2, data), [])
         self.assertIn("1", self.b.st["users"])
-        self.b.on_button({"id": "x", "from": {"id": 1}, "data": "del:2"})
-        self.b.flush()
+        self.assertIn("delyes:2", str(self.press(1, "del:2")))
+        self.assertIn("2", self.b.st["users"])
+        self.assertIn("Доступ убран", self.press(1, "delyes:2")[0][0])
         self.assertEqual(self.send(2, "/status"), [])
+        self.assertEqual(self.press(2, "status"), [])
+
+    def test_strangers_buttons_are_ignored(self):
+        self.two_people()
+        self.assertEqual(self.press(9, "status"), [])
+        self.assertEqual(self.api.sent, [])
+
+    def test_keyboard_buttons_work_like_commands(self):
+        self.two_people()
+        self.assertIn("c1", self.send(2, "📊 Состояние")[0][1])
+        self.assertIn("start=", self.send(1, "➕ Пригласить")[0][1])
+        self.assertNotIn("start=", self.send(2, "➕ Пригласить")[0][1])
+        self.assertIn("c1", self.send(2, "📊 Status")[0][1], "label of another language")
+
+    def test_owner_keyboard_differs(self):
+        self.two_people()
+        self.assertIn("Люди", str(self.b.keyboard("1")))
+        self.assertNotIn("Люди", str(self.b.keyboard("2")))
+
+    def test_old_users_get_the_keyboard_once(self):
+        self.send(1, "/start owner-code")
+        del self.b.st["users"]["1"]["kb"]
+        self.api.sent = []
+        for _ in range(2):
+            self.b.greet_old_users()
+            self.b.flush()
+        self.assertEqual(len(self.api.sent), 1)
+        self.assertIn("keyboard", self.api.sent[0][1]["reply_markup"])
+
+    def test_mute_ping_and_refresh_buttons(self):
+        self.two_people()
+        self.press(2, "mute:8")
+        self.assertEqual(self.b.st["users"]["2"]["mute"], self.now + 8 * 3600)
+        self.press(2, "mute:0")
+        self.assertEqual(self.b.st["users"]["2"]["mute"], 0)
+        self.press(1, "ping:300")
+        self.assertEqual(self.b.st["ping"], 300)
+        for bad in ("ping:1", "ping:x", "mute:-5", "mute:", "", "zzz"):
+            self.assertEqual(self.press(1, bad), [])
+        self.assertIn("c1", self.press(2, "status")[0][0])
+
+    def test_leave_asks_first(self):
+        self.two_people()
+        self.send(2, "/leave")
+        self.assertIn("2", self.b.st["users"])
+        self.press(2, "leaveyes")
+        self.assertNotIn("2", self.b.st["users"])
 
     def test_alert_goes_to_everybody_except_muted_and_survives_no_network(self):
         self.send(1, "/start owner-code")
@@ -208,7 +266,7 @@ class People(unittest.TestCase):
 
     def test_last_owner_cannot_leave(self):
         self.send(1, "/start owner-code")
-        self.send(1, "/leave")
+        self.press(1, "leaveyes")
         self.assertEqual(self.b.admins(), ["1"])
 
 
