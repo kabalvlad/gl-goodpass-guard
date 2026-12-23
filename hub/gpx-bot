@@ -369,11 +369,11 @@ class Api:
     def __init__(self, token):
         self._base = "https://api.telegram.org/bot%s/" % token
 
-    def __call__(self, method, timeout=20, **params):
+    def __call__(self, method, http_wait=20, **params):
         req = urllib.request.Request(
             self._base + method, json.dumps(params).encode(), {"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with urllib.request.urlopen(req, timeout=http_wait) as r:
                 return json.load(r)["result"]
         except urllib.error.HTTPError as e:
             try:
@@ -568,7 +568,7 @@ class Bot:
         params = {"timeout": LONG_POLL, "allowed_updates": ["message", "callback_query"]}
         if "offset" in self.st:
             params["offset"] = self.st["offset"]
-        for up in self.api("getUpdates", timeout=LONG_POLL + 15, **params):
+        for up in self.api("getUpdates", http_wait=LONG_POLL + 15, **params):
             self.st["offset"] = up["update_id"] + 1
             try:
                 if "message" in up:

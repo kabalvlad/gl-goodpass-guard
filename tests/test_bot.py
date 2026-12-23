@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Tests of hub/gpx-bot. No network: python3 tests/test_bot.py"""
+import http.server
 import importlib.util
+import json
 import os
 import string
 import sys
 import tempfile
+import threading
 import unittest
 from importlib.machinery import SourceFileLoader
 
@@ -111,7 +114,7 @@ class FakeApi:
     def __init__(self):
         self.sent, self.fail = [], None
 
-    def __call__(self, method, timeout=20, **params):
+    def __call__(self, method, http_wait=20, **params):
         if self.fail:
             raise bot.ApiError(self.fail)
         self.sent.append((method, params))
@@ -209,6 +212,43 @@ class People(unittest.TestCase):
         self.assertEqual(self.b.admins(), ["1"])
 
 
+class RealHttp(unittest.TestCase):
+    """The real Api class against a local server that plays Telegram."""
+
+    def test_message_in_answer_out(self):
+        calls = []
+        msg = {"from": {"id": 1, "first_name": "A"}, "chat": {"id": 1, "type": "private"}, "text": "/start owner-code"}
+
+        class Telegram(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                method = self.path.rsplit("/", 1)[1]
+                calls.append((method, body))
+                bad = method == "setMyCommands"
+                out = {"result": [{"update_id": 7, "message": msg}] if method == "getUpdates" else {}}
+                self.send_response(429 if bad else 200)
+                self.end_headers()
+                self.wfile.write(json.dumps({"parameters": {"retry_after": 1}} if bad else out).encode())
+
+            def log_message(self, *args):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Telegram)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        api = bot.Api("T")
+        api._base = "http://127.0.0.1:%d/botT/" % srv.server_port
+        with tempfile.TemporaryDirectory() as d:
+            b = bot.Bot(api, bot.Lang("ru"), os.path.join(d, "s.json"), bot.digest("owner-code") + " 99999999999")
+            b.updates()
+            b.flush()
+        self.assertEqual(b.st["offset"], 8)
+        self.assertEqual(calls[0][1]["timeout"], bot.LONG_POLL)
+        self.assertEqual([c[0] for c in calls].count("sendMessage"), 2)
+        self.assertEqual(b.admins(), ["1"])
+
+
 class Texts(unittest.TestCase):
     def test_same_keys_and_fields_in_all_languages(self):
         def fields(s):
@@ -228,7 +268,7 @@ class Texts(unittest.TestCase):
         with self.assertRaises(bot.ApiError) as e:
             api = bot.Api("SECRET")
             api._base = "http://127.0.0.1:1/botSECRET/"
-            api("getMe", timeout=2)
+            api("getMe", http_wait=2)
         self.assertNotIn("SECRET", str(e.exception))
 
     def test_long_text_is_split(self):
