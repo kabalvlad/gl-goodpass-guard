@@ -445,19 +445,28 @@ test_hub_cron_has_reap_as_root() {
 BOT_TOK=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 bot_api_says() { cat >"$MOCK_OUT/$(mock_key curl -s -m 15 -K -)"; }
 
-test_hub_bot_setup_keeps_the_token_private() {
+bot_seed() {
 	mkdir -p "$HUB_DIR"
+	printf 'HUB_HOST=h.example.org\nHUB_SSH_PORT=22\nHUB_LANG=ru\n' >"$HUB_DIR/hub.conf"
 	echo '{"ok":true,"result":{"id":1,"is_bot":true,"username":"mybot"}}' | bot_api_says
-	out=$(echo "$BOT_TOK" | hub bot setup 2>&1) || fail "setup failed: $out"
-	assert_eq "$(cat "$HUB_DIR/bot.token")" "$BOT_TOK"
-	assert_eq "$(stat -c %a "$HUB_DIR/bot.token")" 600
+	echo "$BOT_TOK" | hub bot setup 2>&1
+}
+
+test_hub_bot_setup_keeps_the_token_private() {
+	out=$(BOT_TZ=Europe/Minsk; export BOT_TZ; bot_seed) || fail "setup failed: $out"
+	assert_eq "$(cat "$HUB_BOT_DIR/secrets/bot.token")" "$BOT_TOK"
+	assert_eq "$(stat -c %a "$HUB_BOT_DIR/secrets/bot.token")" 600
+	assert_eq "$(stat -c %a "$HUB_BOT_DIR/secrets")" 700
 	assert_not_contains "$out" "$BOT_TOK" "token printed"
 	grep -q "$BOT_TOK" "$MOCK_LOG" && fail "token in a command line"
 	code=$(printf '%s\n' "$out" | sed -n 's|^https://t.me/mybot?start=||p')
 	assert_eq "${#code}" 48
-	assert_eq "$(cut -d' ' -f1 "$HUB_DIR/bot.owner")" "$(printf '%s' "$code" | sha256sum | cut -d' ' -f1)"
-	cmp -s "$REPO/hub/gpx-bot" "$HUB_BOT_BIN" || fail "bot not installed"
-	grep -q "systemctl restart gpx-bot" "$MOCK_LOG" || fail "service not started"
+	assert_eq "$(cut -d' ' -f1 "$HUB_BOT_DIR/secrets/bot.owner")" "$(printf '%s' "$code" | sha256sum | cut -d' ' -f1)"
+	cmp -s "$REPO/hub/gpx-bot" "$HUB_BOT_DIR/gpx-bot" || fail "bot not installed"
+	assert_file_has "$HUB_BOT_DIR/.env" "TZ=Europe/Minsk"
+	assert_file_has "$HUB_BOT_DIR/.env" "BOT_LANG=ru"
+	grep -q "docker compose -f $HUB_BOT_DIR/docker-compose.yml up -d" "$MOCK_LOG" || fail "container not started"
+	[ -f "$(dirname "$HUB_STATE")/online" ] || fail "no tunnel list for the bot"
 }
 
 test_hub_bot_bad_token_changes_nothing() {
@@ -465,18 +474,35 @@ test_hub_bot_bad_token_changes_nothing() {
 	echo '{"ok":false,"error_code":401}' | bot_api_says
 	echo "$BOT_TOK" | hub bot setup >/dev/null 2>&1 && fail "refused token accepted"
 	echo "hello" | hub bot setup >/dev/null 2>&1 && fail "malformed token accepted"
-	[ ! -e "$HUB_DIR/bot.token" ] || fail "token kept"
-	[ ! -e "$HUB_BOT_UNIT" ] || fail "service installed"
+	[ ! -e "$HUB_BOT_DIR/secrets/bot.token" ] || fail "token kept"
+	grep -q "docker compose .* up" "$MOCK_LOG" && fail "container started"
+	return 0
 }
 
-test_hub_bot_off_removes_it() {
-	mkdir -p "$HUB_DIR"
-	echo '{"ok":true,"result":{"username":"mybot"}}' | bot_api_says
-	echo "$BOT_TOK" | hub bot setup >/dev/null 2>&1
+test_hub_bot_off_keeps_people() {
+	bot_seed >/dev/null
+	echo '{"users":{}}' >"$HUB_BOT_DIR/data/state.json"
 	hub bot off >/dev/null
-	for f in "$HUB_DIR/bot.token" "$HUB_DIR/bot.owner" "$HUB_BOT_UNIT" "$HUB_BOT_BIN"; do
-		[ ! -e "$f" ] || fail "$f left"
-	done
+	[ ! -e "$HUB_BOT_DIR/secrets/bot.token" ] || fail "token left"
+	[ -e "$HUB_BOT_DIR/data/state.json" ] || fail "people lost"
+	grep -q "docker compose .* down" "$MOCK_LOG" || fail "container not removed"
+}
+
+test_hub_bot_update_keeps_an_edited_compose_file() {
+	bot_seed >/dev/null
+	export HUB_LANG_INST="$SB/share/lang"
+	hub install >/dev/null
+	cmp -s "$REPO/hub/gpx-bot.compose.yml" "$HUB_BOT_DIR/docker-compose.yml" || fail "untouched file must follow the update"
+	echo "# mine" >>"$HUB_BOT_DIR/docker-compose.yml"
+	echo "TZ=Asia/Tbilisi" >"$HUB_BOT_DIR/.env"
+	# the next version of the repository
+	mkdir "$SB/next"
+	cp -R "$REPO/hub" "$REPO/lang" "$SB/next/"
+	echo "# newer" >>"$SB/next/hub/gpx-bot.compose.yml"
+	$SHELL_UNDER_TEST "$SB/next/hub/gpx-hub" install >/dev/null || fail "install failed"
+	assert_file_has "$HUB_BOT_DIR/docker-compose.yml" "# mine"
+	assert_file_has "$HUB_BOT_DIR/docker-compose.new.yml" "# newer"
+	assert_file_has "$HUB_BOT_DIR/.env" "TZ=Asia/Tbilisi"
 }
 
 # the installed gpx-hub is alone in /usr/local/bin: the bot files come from its share directory
@@ -488,7 +514,24 @@ test_hub_bot_setup_from_the_installed_copy() {
 	: >"$MOCK_LOG"
 	echo '{"ok":true,"result":{"username":"mybot"}}' | bot_api_says
 	echo "$BOT_TOK" | $SHELL_UNDER_TEST "$HUB_BIN" bot setup >/dev/null 2>&1 || fail "setup failed"
-	cmp -s "$REPO/hub/gpx-bot" "$HUB_BOT_BIN" || fail "bot not installed"
+	cmp -s "$REPO/hub/gpx-bot" "$HUB_BOT_DIR/gpx-bot" || fail "bot not installed"
 	grep -q "githubusercontent" "$MOCK_LOG" && fail "must not download"
+	return 0
+}
+
+test_hub_bot_restore_takes_only_known_files() {
+	bot_seed >/dev/null
+	mkdir "$SB/b"
+	echo '{"users":{"1":{}}}' >"$SB/b/state.json"
+	echo '[1]' >"$SB/b/events.jsonl"
+	echo evil >"$SB/b/gpx-bot"
+	tar -czf "$SB/b.tgz" -C "$SB/b" state.json events.jsonl gpx-bot
+	echo '{"users":{}}' >"$HUB_BOT_DIR/data/state.json"
+	hub bot restore "$SB/b.tgz" >/dev/null || fail "restore failed"
+	assert_eq "$(cat "$HUB_BOT_DIR/data/state.json")" '{"users":{"1":{}}}'
+	assert_eq "$(cat "$HUB_BOT_DIR/data/state.json.before-restore")" '{"users":{}}'
+	cmp -s "$REPO/hub/gpx-bot" "$HUB_BOT_DIR/gpx-bot" || fail "program replaced from the archive"
+	echo junk >"$SB/bad.tgz"
+	hub bot restore "$SB/bad.tgz" >/dev/null 2>&1 && fail "junk accepted"
 	return 0
 }

@@ -476,6 +476,7 @@ M_hub_txt_1='gpx-hub —— 用于 SSH 访问 gpx 路由器的中转服务器
   gpx-hub trust 密钥 | -       把设备公钥加入列表（- = 从 stdin）
   gpx-hub keys                 显示列表中的所有密钥
   gpx-hub bot setup|link|status|off   Telegram 机器人：设置、所有者链接、状态、关闭
+  gpx-hub bot restore 文件     Telegram 机器人：从备份恢复用户和日志
   gpx-hub sshconfig            用于另一台电脑 ~/.ssh/config 的配置块（ssh gpx-名称）
   gpx-hub sshconfig local      本服务器的 ~/.ssh/config：ssh 名称
   gpx-hub version | help
@@ -620,9 +621,12 @@ M_ln_add_off='隧道已关闭（gpx link off）— 请先 gpx link on'
 M_bot_item='  b) Telegram 机器人：提醒'
 M_bot_ask='来自 @BotFather 的机器人令牌：'
 M_bot_badtok='令牌无效：Telegram 未接受'
-M_bot_nopy='需要 python3（sudo apt install python3）'
+M_bot_nodocker='需要带 compose 的 Docker：https://docs.docker.com/engine/install/'
 M_bot_off='Telegram 机器人未设置：gpx-hub bot setup'
 M_bot_on='Telegram 机器人正在运行'
-M_bot_fail='Telegram 机器人未启动：journalctl -u gpx-bot -n 20'
+M_bot_fail='Telegram 机器人未启动：docker logs --tail 20 gpx-bot'
 M_bot_link='所有者链接（一次性，24 小时）。请自己打开，不要分享：\n%s'
-M_bot_more='新的所有者链接：gpx-hub bot link。关闭：gpx-hub bot off'
+M_bot_more='机器人目录：%s（docker-compose.yml、.env）。新的所有者链接：gpx-hub bot link。从备份恢复：gpx-hub bot restore 文件。关闭：gpx-hub bot off'
+M_bot_edited='您修改过 %s，保留不变。新版本在旁边：%s'
+M_bot_badbak='这不是机器人备份：%s'
+M_bot_restored='用户和日志已恢复，机器人已重启'

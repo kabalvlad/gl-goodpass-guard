@@ -4,7 +4,7 @@
 # Install (one line, as a sudo user):
 #   sudo sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub)" gpx-hub install
 
-HUB_VERSION="0.9.1"
+HUB_VERSION="0.9.2"
 HUB_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub"
 HUB_URL_DIR=${HUB_URL%/*}
 HUB_LANG_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/lang"
@@ -422,6 +422,8 @@ hub_reap() {
 	need_root
 	_dir=$(dirname "$HUB_STATE")
 	mkdir -p "$_dir" 2>/dev/null
+	# who is connected right now: the Telegram bot reads this file and needs no access to the host
+	hub_list_raw >"$_dir/online.tmp" 2>/dev/null && chmod 644 "$_dir/online.tmp" && mv "$_dir/online.tmp" "$_dir/online"
 	hub_sshd_log | sed -n 's/.*error: bind \[127\.0\.0\.1\]:\([0-9]*\): Address already in use.*/\1/p' |
 		sort | uniq -c | while read -r _cnt _p; do
 			# two refused tries: the router really keeps coming back
@@ -808,36 +810,63 @@ hub_install() {
 	say "$(t hub_38)"
 }
 
-# ---- Telegram bot (hub/gpx-bot): alerts to invited people ----
-HUB_BOT_BIN=${HUB_BOT_BIN:-/usr/local/bin/gpx-bot}
-HUB_BOT_UNIT=${HUB_BOT_UNIT:-/etc/systemd/system/gpx-bot.service}
-HUB_BOT_TOKEN="$HUB_DIR/bot.token" # root only; the service gets it through systemd LoadCredential
-HUB_BOT_OWNER="$HUB_DIR/bot.owner" # "SHA256 EXPIRES" of the one-time owner link
+# ---- Telegram bot (hub/gpx-bot): alerts to invited people, a Docker container ----
+HUB_BOT_DIR=${HUB_BOT_DIR:-/opt/gpx-bot} # docker-compose.yml, .env, gpx-bot, secrets/, data/
+HUB_BOT_UID=${HUB_BOT_UID:-10001}         # the user inside the container ("user:" in the compose file)
+HUB_BOT_TOKEN="$HUB_BOT_DIR/secrets/bot.token"
+HUB_BOT_OWNER="$HUB_BOT_DIR/secrets/bot.owner" # "SHA256 EXPIRES" of the one-time owner link
 HUB_BOT_LINK_TTL=86400
-
 HUB_SHARE=$(dirname "$HUB_LANG_INST")
+
+hub_bot_src() { dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")"; }
 
 # "gpx-hub install" from a checkout keeps the bot files of the same version for "bot setup".
 hub_bot_stash() {
-	_src=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
-	[ "$_src" != "$HUB_SHARE" ] && [ -f "$_src/gpx-bot.service" ] || return 0
-	mkdir -p "$HUB_SHARE" && cp "$_src/gpx-bot" "$_src/gpx-bot.service" "$HUB_SHARE/"
+	_src=$(hub_bot_src)
+	[ "$_src" != "$HUB_SHARE" ] && [ -f "$_src/gpx-bot.compose.yml" ] || return 0
+	mkdir -p "$HUB_SHARE" && cp "$_src/gpx-bot" "$_src/gpx-bot.compose.yml" "$HUB_SHARE/"
 }
 
-# Take the program and its unit from this checkout or the installed copy, else download them.
+hub_bot_get() { # FILE DEST: from this checkout or the installed copy, else download
+	_src=$(hub_bot_src)
+	[ -f "$_src/gpx-bot.compose.yml" ] || _src=$HUB_SHARE
+	if [ -f "$_src/gpx-bot.compose.yml" ]; then
+		cp "$_src/$1" "$2.tmp" || return 1
+	else
+		curl -fsSL -m 60 "$HUB_URL_DIR/$1" -o "$2.tmp" || { rm -f "$2.tmp"; return 1; }
+	fi
+	mv "$2.tmp" "$2"
+}
+
+hub_bot_private() { # FILE: only root and the container user may read it
+	chown "$HUB_BOT_UID" "$1" && chmod 600 "$1"
+}
+
+# Program: always the new one. Compose file: the new one unless the admin edited it. .env: kept.
 hub_bot_files() {
-	_src=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
-	[ -f "$_src/gpx-bot.service" ] || _src=$HUB_SHARE
-	for _f in gpx-bot gpx-bot.service; do
-		case "$_f" in gpx-bot) _to=$HUB_BOT_BIN ;; *) _to=$HUB_BOT_UNIT ;; esac
-		if [ -f "$_src/gpx-bot.service" ] && [ -f "$_src/$_f" ]; then
-			cp "$_src/$_f" "$_to.tmp" || return 1
-		else
-			curl -fsSL -m 60 "$HUB_URL_DIR/$_f" -o "$_to.tmp" || { rm -f "$_to.tmp"; return 1; }
-		fi
-		mv "$_to.tmp" "$_to" || return 1
-	done
-	chmod 755 "$HUB_BOT_BIN" && chmod 644 "$HUB_BOT_UNIT"
+	mkdir -p "$HUB_BOT_DIR/data" "$HUB_BOT_DIR/secrets" || return 1
+	chown "$HUB_BOT_UID" "$HUB_BOT_DIR/data" "$HUB_BOT_DIR/secrets" || return 1
+	chmod 700 "$HUB_BOT_DIR/data" "$HUB_BOT_DIR/secrets"
+	hub_bot_get gpx-bot "$HUB_BOT_DIR/gpx-bot" && chmod 755 "$HUB_BOT_DIR/gpx-bot" || return 1
+	_dc="$HUB_BOT_DIR/docker-compose.yml"
+	_orig="$HUB_BOT_DIR/.docker-compose.orig" # as shipped: tells whether the admin changed it
+	hub_bot_get gpx-bot.compose.yml "$_orig.new" || return 1
+	if [ ! -f "$_dc" ] || cmp -s "$_dc" "$_orig"; then
+		cp "$_orig.new" "$_dc"
+	elif ! cmp -s "$_orig.new" "$_orig"; then
+		cp "$_orig.new" "$HUB_BOT_DIR/docker-compose.new.yml"
+		say "$(t bot_edited "$_dc" "$HUB_BOT_DIR/docker-compose.new.yml")"
+	fi
+	mv "$_orig.new" "$_orig"
+	[ -f "$HUB_BOT_DIR/.env" ] || printf 'BOT_LANG=%s\nTZ=%s\nBACKUP_AT=04:00\n' "$(hub_lang_pick)" \
+		"${BOT_TZ:-$(cat /etc/timezone 2>/dev/null || echo UTC)}" >"$HUB_BOT_DIR/.env"
+}
+
+hub_bot_compose() { docker compose -f "$HUB_BOT_DIR/docker-compose.yml" "$@"; }
+
+hub_bot_start() {
+	hub_reap # writes the tunnel list the bot reads
+	hub_bot_compose up -d --force-recreate >/dev/null 2>&1 || die "$(t bot_fail)"
 }
 
 # Telegram API call; the token goes through stdin, so it is not visible in "ps".
@@ -849,22 +878,20 @@ hub_bot_name() { hub_bot_api getMe | sed -n 's/.*"username":"\([A-Za-z0-9_]*\)".
 
 hub_bot_setup() { # token on stdin (or typed)
 	need_root
-	command -v python3 >/dev/null 2>&1 || die "$(t bot_nopy)"
+	docker compose version >/dev/null 2>&1 || die "$(t bot_nodocker)"
 	[ ! -t 0 ] || printf '%s' "$(t bot_ask)" >&2
 	read -r _tok || [ -n "$_tok" ] || _tok=""
 	_tok=$(printf '%s' "$_tok" | tr -d ' \r\t')
 	printf '%s\n' "$_tok" | grep -qE '^[0-9]+:[A-Za-z0-9_-]{30,}$' || die "$(t bot_badtok)"
-	mkdir -p "$HUB_DIR"
+	hub_bot_files || die "$(t hub_36)"
 	_old=$(cat "$HUB_BOT_TOKEN" 2>/dev/null)
 	(umask 077; printf '%s\n' "$_tok" >"$HUB_BOT_TOKEN")
-	chmod 600 "$HUB_BOT_TOKEN"
 	if [ -z "$(hub_bot_name)" ]; then
 		if [ -n "$_old" ]; then printf '%s\n' "$_old" >"$HUB_BOT_TOKEN"; else rm -f "$HUB_BOT_TOKEN"; fi
 		die "$(t bot_badtok)"
 	fi
-	hub_bot_files || die "$(t hub_36)"
+	hub_bot_private "$HUB_BOT_TOKEN"
 	hub_bot_link
-	systemctl enable gpx-bot >/dev/null 2>&1
 }
 
 # One-time link that makes a person the owner of the bot. The bot learns only its hash.
@@ -876,39 +903,59 @@ hub_bot_link() {
 	_code=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 	_sum=$(printf '%s' "$_code" | sha256sum | cut -d' ' -f1)
 	(umask 077; printf '%s %s\n' "$_sum" "$(($(date +%s) + HUB_BOT_LINK_TTL))" >"$HUB_BOT_OWNER")
-	systemctl daemon-reload
-	systemctl restart gpx-bot || die "$(t bot_fail)"
+	hub_bot_private "$HUB_BOT_OWNER"
+	hub_bot_start
 	say "$(t bot_link "https://t.me/$_nm?start=$_code")"
 }
 
 hub_bot_status() {
-	if [ ! -f "$HUB_BOT_UNIT" ]; then say "$(t bot_off)"
-	elif systemctl is-active gpx-bot >/dev/null 2>&1; then say "$(t bot_on)"
+	if [ ! -s "$HUB_BOT_TOKEN" ]; then say "$(t bot_off)"
+	elif [ -n "$(docker ps -q -f name='^gpx-bot$' -f status=running 2>/dev/null)" ]; then say "$(t bot_on)"
 	else say "$(t bot_fail)"; fi
 }
 
-# The list of people stays in /var/lib/gpx-bot: "bot setup" brings everything back.
+# People, journal and settings stay in $HUB_BOT_DIR: "bot setup" brings everything back.
 hub_bot_off() {
 	need_root
-	systemctl disable --now gpx-bot >/dev/null 2>&1
-	rm -f "$HUB_BOT_UNIT" "$HUB_BOT_BIN" "$HUB_BOT_TOKEN" "$HUB_BOT_OWNER"
-	systemctl daemon-reload
+	[ ! -f "$HUB_BOT_DIR/docker-compose.yml" ] || hub_bot_compose down >/dev/null 2>&1
+	rm -f "$HUB_BOT_TOKEN" "$HUB_BOT_OWNER"
 	say "$(t bot_off)"
+}
+
+# gpx-hub bot restore FILE: people and journal from a backup the bot sent to the chat
+hub_bot_restore() { # FILE
+	need_root
+	[ -s "$HUB_BOT_TOKEN" ] || die "$(t bot_off)"
+	_tmp=$(mktemp -d) || die "mktemp"
+	# only these two names are taken out of the archive
+	if ! tar -xzf "$1" -C "$_tmp" state.json events.jsonl 2>/dev/null || ! grep -q '^{.*"users"' "$_tmp/state.json"; then
+		rm -rf "$_tmp"
+		die "$(t bot_badbak "$1")"
+	fi
+	hub_bot_compose stop >/dev/null 2>&1
+	for _f in state.json events.jsonl; do
+		[ ! -f "$HUB_BOT_DIR/data/$_f" ] || cp -p "$HUB_BOT_DIR/data/$_f" "$HUB_BOT_DIR/data/$_f.before-restore"
+		cp "$_tmp/$_f" "$HUB_BOT_DIR/data/$_f"
+		hub_bot_private "$HUB_BOT_DIR/data/$_f"
+	done
+	rm -rf "$_tmp"
+	hub_bot_start
+	say "$(t bot_restored)"
 }
 
 # gpx-hub install / update: an installed bot gets the new code too.
 hub_bot_refresh() {
-	[ -f "$HUB_BOT_UNIT" ] && [ -s "$HUB_BOT_TOKEN" ] || return 0
+	[ -s "$HUB_BOT_TOKEN" ] || return 0
 	hub_bot_files || { say "$(t hub_36)"; return 0; }
-	systemctl daemon-reload
-	systemctl restart gpx-bot || say "$(t bot_fail)"
+	(hub_bot_start) || true
 }
 
-hub_bot() {
+hub_bot() { # COMMAND [FILE]
 	case "${1:-status}" in
 	setup) hub_bot_setup ;;
 	link) hub_bot_link ;;
 	status) hub_bot_status ;;
+	restore) hub_bot_restore "$2" ;;
 	off) hub_bot_off ;;
 	*) usage; exit 2 ;;
 	esac
@@ -951,7 +998,7 @@ hub_menu() {
 		u | U) ask "$(t key_which)" "all"; (hub_update_routers "$_a") ;;
 		s | S) (hub_sync) ;;
 		r | R) ask "$(t key_which)" "all"; (hub_reboot_routers "$_a") ;;
-		b | B) hub_bot_status; if [ -f "$HUB_BOT_UNIT" ]; then say "$(t bot_more)"; else (hub_bot_setup); fi ;;
+		b | B) hub_bot_status; if [ -s "$HUB_BOT_TOKEN" ]; then say "$(t bot_more "$HUB_BOT_DIR")"; else (hub_bot_setup); fi ;;
 		h | H | '?') usage ;;
 		q | Q | 0) break ;;
 		esac
@@ -1004,7 +1051,7 @@ main() {
 		hub_update_routers "$_who"
 		;;
 	status) hub_status_raw ;;
-	bot) hub_bot "$1" ;;
+	bot) hub_bot "$1" "$2" ;;
 	cron) hub_poll_install ;;
 	lang) if [ -n "$1" ]; then hub_lang_set "$1"; else say "$(t lang_now "$(hub_lang_pick)")"; fi ;;
 	sshconfig) if [ "$1" = local ]; then hub_user_sshconfig; else hub_sshconfig; fi ;;

@@ -476,6 +476,7 @@ M_hub_txt_1='gpx-hub — meeting server for SSH to gpx routers
   gpx-hub trust KEY | -        add a device public key to the list (- = stdin)
   gpx-hub keys                 show all keys of the list
   gpx-hub bot setup|link|status|off   Telegram bot: set up, owner link, state, switch off
+  gpx-hub bot restore FILE     Telegram bot: people and journal from a backup
   gpx-hub sshconfig            blocks for ~/.ssh/config of another PC (ssh gpx-NAME)
   gpx-hub sshconfig local      ~/.ssh/config of this server: ssh NAME
   gpx-hub version | help
@@ -620,9 +621,12 @@ M_ln_add_off='tunnels are switched off (gpx link off) — first gpx link on'
 M_bot_item='  b) Telegram bot: alerts'
 M_bot_ask='Bot token from @BotFather: '
 M_bot_badtok='bad token: Telegram did not accept it'
-M_bot_nopy='python3 is needed (sudo apt install python3)'
+M_bot_nodocker='Docker with compose is needed: https://docs.docker.com/engine/install/'
 M_bot_off='Telegram bot is not set up: gpx-hub bot setup'
 M_bot_on='Telegram bot is running'
-M_bot_fail='Telegram bot did not start: journalctl -u gpx-bot -n 20'
+M_bot_fail='Telegram bot did not start: docker logs --tail 20 gpx-bot'
 M_bot_link='Owner link (once, 24 hours). Open it yourself, do not share it:\n%s'
-M_bot_more='New owner link: gpx-hub bot link. Switch off: gpx-hub bot off'
+M_bot_more='Bot folder: %s (docker-compose.yml, .env). New owner link: gpx-hub bot link. From a backup: gpx-hub bot restore FILE. Switch off: gpx-hub bot off'
+M_bot_edited='you changed %s, keeping it. The new version is next to it: %s'
+M_bot_badbak='not a bot backup: %s'
+M_bot_restored='people and journal restored, the bot was restarted'

@@ -1,0 +1,37 @@
+# gpx-bot: Telegram alerts for gpx-hub. Installed by "gpx-hub bot setup" as
+# /opt/gpx-bot/docker-compose.yml. You may edit it: "gpx update" keeps your changes and
+# puts the new version next to it (docker-compose.new.yml).
+# Apply changes:  cd /opt/gpx-bot && docker compose up -d
+# Settings (time zone, backup time, language): .env     People and journal: data/
+services:
+  gpx-bot:
+    image: python:3.12-alpine
+    container_name: gpx-bot
+    command: ["python3", "-B", "/app/gpx-bot"]
+    user: "10001:10001"
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      CREDENTIALS_DIRECTORY: /app/secrets
+      STATE_DIRECTORY: /data
+      GPX_HUB_DIR: /hub
+    volumes:
+      - .:/app:ro
+      - ./data:/data
+      - /var/lib/gpx-hub:/hub:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=1m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 100m
+    pids_limit: 50
+    healthcheck:
+      test: ["CMD-SHELL", "find /tmp/alive -mmin -3 | grep -q ."]
+      interval: 60s
+      timeout: 5s
+      start_period: 60s
+    logging:
+      driver: json-file
+      options: {max-size: "1m", max-file: "3"}

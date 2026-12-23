@@ -5,7 +5,7 @@
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SHELL_UNDER_TEST=${SHELL_UNDER_TEST:-sh}
 MOCKS="uci"
-GENERIC="setsid nohup ssh nc ssh-keygen sudo useradd sshd systemctl ss iptables ip6tables ip pgrep nslookup ping curl logger dropbearkey dbclient mptun_tools sleep sysupgrade id ps"
+GENERIC="setsid nohup ssh nc ssh-keygen sudo useradd sshd systemctl ss iptables ip6tables ip pgrep nslookup ping curl logger dropbearkey dbclient mptun_tools sleep sysupgrade id ps docker"
 
 setup() {
 	SB=$(mktemp -d)
@@ -23,7 +23,7 @@ setup() {
 	export MPTUN_TOOLS="$SB/mptun_tools" MPTUN_ROM="$SB/rom_mptun_tools" HW_MODEL_FILE="$SB/model"
 	export NU_LEGACY_SCRIPT="$SB/noupdate.sh" NU_LEGACY_STATE="$SB/noupdate.state"
 	export DROPBEAR_AUTH="$SB/authorized_keys" LINK_KEY="$SB/id_dropbear" GPG_BIN_LINK="$SB/gpguard-link"
-	export HUB_UID=0 HUB_DIR="$SB/hub" HUB_KEYS="$SB/rtunnel_keys" HUB_SSHD_MAIN="$SB/sshd_config" HUB_SSHD_D="$SB/sshd_config.d" HUB_BIN="$SB/gpx-hub" HUB_USER_SSH_CONFIG="$SB/hub-user-ssh/config" HUB_ADMIN_KEY="$SB/home/.ssh/id_ed25519" HUB_STATE="$SB/hub-state/status" HUB_TRUST="$SB/hub-state/admin_keys" HUB_CRON="$SB/cron.d/gpx-hub" HUB_BOT_BIN="$SB/gpx-bot" HUB_BOT_UNIT="$SB/gpx-bot.service" LOCK_TIMER_PID="$SB/lock-timer.pid" LOCK1_HOTPLUG="$SB/hotplug.d/iface/95-gpguard-lock1" LOCK1_MUTEX="$SB/lock1.mutex" FIREWALL_USER="$SB/firewall.user"
+	export HUB_UID=0 HUB_DIR="$SB/hub" HUB_KEYS="$SB/rtunnel_keys" HUB_SSHD_MAIN="$SB/sshd_config" HUB_SSHD_D="$SB/sshd_config.d" HUB_BIN="$SB/gpx-hub" HUB_USER_SSH_CONFIG="$SB/hub-user-ssh/config" HUB_ADMIN_KEY="$SB/home/.ssh/id_ed25519" HUB_STATE="$SB/hub-state/status" HUB_TRUST="$SB/hub-state/admin_keys" HUB_CRON="$SB/cron.d/gpx-hub" HUB_BOT_DIR="$SB/gpx-bot" HUB_BOT_UID="$(stat -c %u "$SB")" LOCK_TIMER_PID="$SB/lock-timer.pid" LOCK1_HOTPLUG="$SB/hotplug.d/iface/95-gpguard-lock1" LOCK1_MUTEX="$SB/lock1.mutex" FIREWALL_USER="$SB/firewall.user"
 	# never touch the real home, ssh config or network
 	mkdir -p "$SB/home/.ssh"
 	export HOME="$SB/home" XDG_CONFIG_HOME="$SB/home/.config" GPX_DEVICE_FILE="$SB/device" OPENWRT_RELEASE="$SB/openwrt_release"
@@ -57,7 +57,9 @@ for f in "$REPO"/tests/test_*.sh; do
 	# shellcheck source=/dev/null
 	. "$f"
 done
-for t in $(grep -ho '^test_[a-z0-9_]*' "$REPO"/tests/test_*.sh); do
+# SHARD=2/6: only every 6th test, starting with the 2nd (run the parts side by side)
+SHARD=${SHARD:-1/1}
+for t in $(grep -ho '^test_[a-z0-9_]*' "$REPO"/tests/test_*.sh | awk -v i="${SHARD%/*}" -v n="${SHARD#*/}" 'NR % n == i % n'); do
 	if (setup && "$t") >"${TMPDIR:-/tmp}/gpg-test.$$" 2>&1; then
 		passed=$((passed + 1))
 		printf 'ok    %s\n' "$t"

@@ -476,6 +476,7 @@ M_hub_txt_1='gpx-hub — servidor intermedio para SSH a routers gpx
   gpx-hub trust CLAVE | -      añadir la clave pública de un dispositivo a la lista (- = stdin)
   gpx-hub keys                 mostrar todas las claves de la lista
   gpx-hub bot setup|link|status|off   bot de Telegram: configurar, enlace del propietario, estado, desactivar
+  gpx-hub bot restore ARCHIVO  bot de Telegram: personas y registro desde una copia
   gpx-hub sshconfig            bloques para ~/.ssh/config de otro PC (ssh gpx-NOMBRE)
   gpx-hub sshconfig local      ~/.ssh/config de este servidor: ssh NOMBRE
   gpx-hub version | help
@@ -620,9 +621,12 @@ M_ln_add_off='los túneles están desactivados (gpx link off) — primero gpx li
 M_bot_item='  b) Bot de Telegram: avisos'
 M_bot_ask='Token del bot de @BotFather: '
 M_bot_badtok='token no válido: Telegram no lo aceptó'
-M_bot_nopy='hace falta python3 (sudo apt install python3)'
+M_bot_nodocker='hace falta Docker con compose: https://docs.docker.com/engine/install/'
 M_bot_off='El bot de Telegram no está configurado: gpx-hub bot setup'
 M_bot_on='El bot de Telegram funciona'
-M_bot_fail='El bot de Telegram no arrancó: journalctl -u gpx-bot -n 20'
+M_bot_fail='El bot de Telegram no arrancó: docker logs --tail 20 gpx-bot'
 M_bot_link='Enlace del propietario (una vez, 24 horas). Ábralo usted, no lo comparta:\n%s'
-M_bot_more='Nuevo enlace del propietario: gpx-hub bot link. Desactivar: gpx-hub bot off'
+M_bot_more='Carpeta del bot: %s (docker-compose.yml, .env). Nuevo enlace del propietario: gpx-hub bot link. Desde una copia: gpx-hub bot restore ARCHIVO. Desactivar: gpx-hub bot off'
+M_bot_edited='usted cambió %s, lo dejo como está. La versión nueva está al lado: %s'
+M_bot_badbak='no es una copia del bot: %s'
+M_bot_restored='personas y registro restaurados, el bot se reinició'

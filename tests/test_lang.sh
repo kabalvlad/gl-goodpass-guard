@@ -152,10 +152,11 @@ test_update_refreshes_a_changed_telegram_bot() {
 	echo 'exit 0' >"$MOCK_OUT/curl"
 	cp "$REPO/hub/gpx-hub" "$SB/bin/gpx-hub"
 	chmod +x "$SB/bin/gpx-hub"
-	cp "$REPO/hub/gpx-bot" "$HUB_BOT_BIN"
+	mkdir -p "$HUB_BOT_DIR"
+	cp "$REPO/hub/gpx-bot" "$HUB_BOT_DIR/gpx-bot"
 	gpg update </dev/null >/dev/null 2>&1
 	grep -q "^sudo sh .*gpx-hub.* install" "$MOCK_LOG" && fail "refreshed a current bot"
-	echo "# old build" >>"$HUB_BOT_BIN"
+	echo "# old build" >>"$HUB_BOT_DIR/gpx-bot"
 	gpg update </dev/null >/dev/null 2>&1
 	grep -q "^sudo sh .*gpx-hub.* install" "$MOCK_LOG" || fail "an old bot was left in place"
 }

@@ -148,7 +148,9 @@ Si un nodo está sin conexión, el bot enumera los clientes que salen por él. E
 
 Configuración: cree un bot en @BotFather, ejecute `sudo gpx-hub bot setup` en el servidor y pegue el token. Recibirá un enlace de propietario de un solo uso. Todo se maneja con botones bajo el chat: estado, registro (qué falló, cuándo y por cuánto tiempo, en 24 horas, 7 o 30 días), silencio, ayuda y, para el propietario, invitar, personas y límite de ping. El propietario invita a los demás con el botón «Invitar» (una persona por enlace, 24 horas). A los desconocidos el bot no les responde. Los comandos también funcionan: `/status`, `/mute 12`, `/ping 250`.
 
-El bot es un servicio aparte, `gpx-bot`, sin permisos de root: solo lee el estado y nunca entra en los routers. El token está en `/etc/gpx-hub/bot.token` (solo root). Requiere python3 y systemd 247+. Los datos se actualizan cada 5 minutos y los túneles se comprueban cada minuto. Si el propio servidor no funciona, no hay avisos.
+El bot es un contenedor Docker, `gpx-bot`, sin permisos de root: solo lee el estado y nunca entra en los routers. Requiere Docker con compose. Todo está en `/opt/gpx-bot`: puede editar `docker-compose.yml` (las actualizaciones conservan sus cambios), `.env` tiene la zona horaria, el idioma y la hora de la copia, `secrets/` el token, `data/` las personas y el registro. Los datos se actualizan cada 5 minutos y los túneles se comprueban cada minuto. Si el propio servidor no funciona, no hay avisos.
+
+Cada noche a las 4:00 el bot envía al propietario una copia de seguridad: un archivo con las personas, el registro y los ajustes, sin el token. Si falla, dice por qué y lo intenta de nuevo en 10 minutos. Para restaurar: `sudo gpx-hub bot restore ARCHIVO`.
 
 ## Comandos sin menú
 

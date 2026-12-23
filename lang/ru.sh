@@ -478,6 +478,7 @@ M_hub_txt_1='gpx-hub — сервер-посредник для SSH к роут�
   gpx-hub trust КЛЮЧ | -       добавить открытый ключ устройства в список (- = из stdin)
   gpx-hub keys                 показать все ключи из списка
   gpx-hub bot setup|link|status|off   Telegram-бот: настроить, ссылка владельца, состояние, выключить
+  gpx-hub bot restore ФАЙЛ     Telegram-бот: люди и журнал из бэкапа
   gpx-hub sshconfig            блоки для ~/.ssh/config другого ПК (ssh gpx-ИМЯ)
   gpx-hub sshconfig local      ~/.ssh/config этого сервера: ssh ИМЯ
   gpx-hub version | help
@@ -622,9 +623,12 @@ M_ln_add_off='туннели выключены (gpx link off) — сначал�
 M_bot_item='  b) Telegram-бот: оповещения'
 M_bot_ask='Токен бота от @BotFather: '
 M_bot_badtok='токен не подходит: Telegram его не принял'
-M_bot_nopy='нужен python3 (sudo apt install python3)'
+M_bot_nodocker='нужен Docker с compose: https://docs.docker.com/engine/install/'
 M_bot_off='Telegram-бот не настроен: gpx-hub bot setup'
 M_bot_on='Telegram-бот работает'
-M_bot_fail='Telegram-бот не запустился: journalctl -u gpx-bot -n 20'
+M_bot_fail='Telegram-бот не запустился: docker logs --tail 20 gpx-bot'
 M_bot_link='Ссылка владельца (один раз, 24 часа). Откройте её сами и никому не давайте:\n%s'
-M_bot_more='Новая ссылка владельца: gpx-hub bot link. Выключить: gpx-hub bot off'
+M_bot_more='Папка бота: %s (docker-compose.yml, .env). Новая ссылка владельца: gpx-hub bot link. Из бэкапа: gpx-hub bot restore ФАЙЛ. Выключить: gpx-hub bot off'
+M_bot_edited='%s изменён вами, оставляю его. Новая версия рядом: %s'
+M_bot_badbak='это не бэкап бота: %s'
+M_bot_restored='люди и журнал восстановлены, бот перезапущен'

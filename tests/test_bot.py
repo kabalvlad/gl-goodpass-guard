@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Tests of hub/gpx-bot. No network: python3 tests/test_bot.py"""
+import email
 import http.server
+import io
 import importlib.util
 import json
 import os
 import string
 import sys
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -17,6 +20,7 @@ spec = importlib.util.spec_from_loader("gpxbot", SourceFileLoader("gpxbot", PATH
 bot = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bot)
 bot.log = lambda text: None
+REAL_SNAPSHOT = bot.snapshot
 
 NODE = "model=mt3000 role=primary protect=node gp=up lock1=off lock2=off ping=90 exit=5.5.5.5/GE wan=5.5.5.5/GE"
 CLIENT = "model=mt3000 role=secondary protect=on gp=up lock1=on lock2=on ping=40 exit=5.5.5.5/GE wan=9.9.9.9/BY"
@@ -152,6 +156,9 @@ class FakeApi:
         self.sent.append((method, params))
         return {}
 
+    def send_file(self, chat, name, data, caption):
+        self("file", chat=chat, name=name, data=data, caption=caption)
+
 
 class People(unittest.TestCase):
     def setUp(self):
@@ -274,6 +281,52 @@ class People(unittest.TestCase):
         self.assertEqual(self.press(2, "log:999"), [])
         self.assertEqual(os.stat(self.b.journal.path).st_mode & 0o777, 0o600)
 
+    def files(self):
+        return [p for m, p in self.api.sent if m == "file"]
+
+    def test_backup_button_sends_people_and_journal_without_the_token(self):
+        self.two_people()
+        self.b.journal.add([("fixed", "c1", "offline", "", 60)], self.now)
+        self.send(2, "💾 Бэкап")
+        self.assertEqual(self.files(), [], "only owners get it")
+        self.send(1, "💾 Бэкап")
+        sent = self.files()[0]
+        self.assertEqual(sent["chat"], "1")
+        self.assertIn("Бэкап сделан", sent["caption"])
+        with tarfile.open(fileobj=io.BytesIO(sent["data"])) as tar:
+            self.assertEqual(tar.getnames()[:2], ["state.json", "events.jsonl"])
+            state = json.load(tar.extractfile("state.json"))
+        self.assertEqual(sorted(state["users"]), ["1", "2"])
+        self.assertNotIn("outbox", state)
+
+    def test_nightly_backup_once_a_day_and_retry(self):
+        self.send(1, "/start owner-code")
+        day = bot.time.mktime((2026, 12, 24, 3, 50, 0, 0, 0, -1))
+        self.api.sent = []
+        self.b.nightly_backup(day)
+        self.assertEqual(self.files(), [], "too early")
+        self.api.fail = "URLError"
+        self.b.nightly_backup(day + 660)
+        self.api.fail = None
+        self.b.flush()
+        self.assertIn("Бэкап не сделан", self.api.sent[0][1]["text"])
+        self.b.nightly_backup(day + 720)
+        self.assertEqual(self.files(), [], "wait before the retry")
+        for later in (1300, 1400, 40000):
+            self.b.nightly_backup(day + later)
+        self.assertEqual(len(self.files()), 1)
+        self.b.nightly_backup(day + 86400 + 660)
+        self.assertEqual(len(self.files()), 2)
+
+    def test_silent_gpx_hub_is_reported_once(self):
+        self.send(1, "/start owner-code")
+        self.api.sent = []
+        bot.snapshot = lambda: None
+        for minute in range(30):
+            self.b.check(self.now + 60 * minute)
+        self.b.flush()
+        self.assertEqual(len(self.api.sent), 1)
+
     def test_mute_ping_and_refresh_buttons(self):
         self.two_people()
         self.press(2, "mute:8")
@@ -319,7 +372,48 @@ class People(unittest.TestCase):
         self.assertEqual(self.b.admins(), ["1"])
 
 
+class Snapshot(unittest.TestCase):
+    def test_reads_fresh_files_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            bot.HUB_DIR = d
+            self.assertIsNone(REAL_SNAPSHOT())
+            path = os.path.join(d, "online")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("c1\t2223\tonline\nport-2299\t2299\tonline\n")
+            self.assertEqual(REAL_SNAPSHOT()["online"], {"c1": True})
+            os.utime(path, (1, 1))
+            self.assertIsNone(REAL_SNAPSHOT())
+
+
 class RealHttp(unittest.TestCase):
+    def test_file_upload(self):
+        got = []
+
+        class Telegram(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                got.append((self.path, self.headers["Content-Type"], self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"result": {}}')
+
+            def log_message(self, *args):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Telegram)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        api = bot.Api("T")
+        api._base = "http://127.0.0.1:%d/botT/" % srv.server_port
+        api.send_file("1", "a.tar.gz", b"\x00\xffDATA", "Готово")
+        path, ctype, body = got[0]
+        self.assertTrue(path.endswith("/sendDocument"))
+        mail = b"Content-Type: " + ctype.encode() + b"\r\n\r\n" + body
+        parts = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True)
+                 for p in email.message_from_bytes(mail).get_payload()}
+        self.assertEqual(parts["document"], b"\x00\xffDATA")
+        self.assertEqual(parts["caption"].decode(), "Готово")
+
     """The real Api class against a local server that plays Telegram."""
 
     def test_message_in_answer_out(self):

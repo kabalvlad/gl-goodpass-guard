@@ -1,34 +1,38 @@
 #!/usr/bin/env python3
 """gpx-bot: Telegram alerts for gpx-hub (python3 standard library only).
 
-Runs on the meeting server as an unprivileged systemd service (see "gpx-hub bot setup").
-Reads what gpx-hub already knows (router list, live tunnels, status file) and never logs in
-to a router. Only invited people get answers: strangers are ignored without a word.
+Runs on the meeting server in a Docker container without root (see "gpx-hub bot setup").
+Reads two files gpx-hub writes (live tunnels every minute, router status every 5 minutes)
+and never logs in to a router. Only invited people get answers: strangers are ignored without a word.
 One file on purpose (a third of it is the texts in four languages): installing it is a copy.
 """
 import hashlib
 import html
+import io
 import json
 import os
 import re
 import secrets
-import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
 
-HUB_BIN = os.environ.get("GPX_HUB_BIN", "/usr/local/bin/gpx-hub")
-HUB_CONF = os.environ.get("GPX_HUB_CONF", "/etc/gpx-hub/hub.conf")
-HUB_STATE = os.environ.get("GPX_HUB_STATE", "/var/lib/gpx-hub/status")
-CRED_DIR = os.environ.get("CREDENTIALS_DIRECTORY", "/etc/gpx-hub")
-STATE_DIR = os.environ.get("STATE_DIRECTORY", "/var/lib/gpx-bot")
+HUB_DIR = os.environ.get("GPX_HUB_DIR", "/var/lib/gpx-hub")
+CRED_DIR = os.environ.get("CREDENTIALS_DIRECTORY", "/opt/gpx-bot/secrets")
+STATE_DIR = os.environ.get("STATE_DIRECTORY", "/opt/gpx-bot/data")
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+ALIVE = "/tmp/alive"  # touched by the main loop, read by the Docker health check
+BACKUP_AT = os.environ.get("BACKUP_AT", "04:00")  # local time (TZ)
 
 CHECK_EVERY = 60      # s between two looks at the routers
 LONG_POLL = 25        # s one getUpdates request waits for a message
 OFFLINE_AFTER = 180   # s without a tunnel before "offline" (a reboot takes about 2 min)
 STATUS_FRESH = 900    # s: older status lines say nothing about now
 INVITE_TTL = 86400    # s an invite link works
+ONLINE_FRESH = 180    # s: an older tunnel list means gpx-hub (cron) does not run
+BACKUP_RETRY = 600    # s
 PING_LIMIT = 250      # ms, default; whole path for a client: server -> router -> node -> internet
 MAX_TEXT = 3900       # Telegram allows 4096 characters
 OUTBOX_MAX = 200
@@ -36,8 +40,8 @@ MUTE_HOURS = (1, 8, 24)
 PING_LIMITS = (150, 200, 250, 300, 500)
 # Buttons under the chat: rows of command names; the second part is for owners only.
 KEYS_ALL = (("status", "log"), ("mute", "help"))
-KEYS_ADMIN = (("invite", "users"), ("ping",))
-KEYS_VERSION = 2      # +1 when the keyboard changes: everybody gets the new one once
+KEYS_ADMIN = (("invite", "users"), ("ping", "backup"))
+KEYS_VERSION = 3      # +1 when the keyboard changes: everybody gets the new one once
 LOG_DAYS = (1, 7, 30)
 LOG_KEEP = 90 * 86400 # s the journal is kept
 LOG_LINES = 30        # Telegram allows 100 formatted pieces in one message
@@ -64,7 +68,7 @@ TEXTS = {
         "nodata": "нет свежих данных", "exitw": "Выход", "pingw": "Пинг до роутера", "none": "Роутеров пока нет.",
         "hello": "Готово, доступ открыт. Сюда будут приходить оповещения о роутерах и нодах.",
         "help": "📊 Состояние — все роутеры и ноды сейчас\n📜 Журнал — кто, когда и на сколько отваливался\n🔕 Тишина — на время выключить оповещения",
-        "help_admin": "\n➕ Пригласить — одноразовая ссылка для нового человека\n👥 Люди — кто подключён, убрать доступ\n📶 Порог пинга — с какого значения предупреждать",
+        "help_admin": "\n➕ Пригласить — одноразовая ссылка для нового человека\n👥 Люди — кто подключён, убрать доступ\n📶 Порог пинга — с какого значения предупреждать\n💾 Бэкап — файл с людьми и журналом (сам приходит каждую ночь)",
         "invite": "Ссылка на одного человека, работает 24 часа и один раз. Перешлите её лично:\n{a}",
         "users": "Доступ есть у:", "owner": "владелец", "del": "Убрать: {a}", "deleted": "Доступ убран: {a}",
         "joined": "Подключился новый человек: {a}", "muted": "Оповещения выключены на {n} ч.", "unmuted": "Оповещения включены.",
@@ -88,6 +92,9 @@ TEXTS = {
         "j_lock2": "замок 2 был выключен", "j_leak": "утечка, свой IP {a}", "j_exit": "чужой выходной IP {a}",
         "j_noexit": "нет интернета через туннель", "j_ping": "высокий пинг", "j_noanswer": "не отвечал на опрос",
         "j_updates": "были включены обновления", "j_stale": "сервер не опрашивал роутеры", "j_moved": "перешёл с ноды {a} на {b}",
+        "b_backup": "💾 Бэкап", "c_backup": "Бэкап сейчас",
+        "backup_ok": "💾 <b>Бэкап сделан</b> · {t}\n{s} КБ · людей: {u}, событий в журнале: {e}",
+        "backup_bad": "❌ <b>Бэкап не сделан</b> · {t}\nПричина: {a}. Попробую ещё раз через 10 минут.",
     },
     "en": {
         "node": "node", "router": "router", "ms": "ms", "min": "min", "h": "h",
@@ -106,7 +113,7 @@ TEXTS = {
         "nodata": "no fresh data", "exitw": "Exit", "pingw": "Ping to the router", "none": "No routers yet.",
         "hello": "Done, you have access. Router and node alerts will arrive here.",
         "help": "📊 Status — all routers and nodes now\n📜 Journal — what went down, when and for how long\n🔕 Silence — switch alerts off for a while",
-        "help_admin": "\n➕ Invite — one-time link for a new person\n👥 People — who has access, remove access\n📶 Ping limit — when to warn",
+        "help_admin": "\n➕ Invite — one-time link for a new person\n👥 People — who has access, remove access\n📶 Ping limit — when to warn\n💾 Backup — a file with people and the journal (also sent every night)",
         "invite": "Link for one person, works for 24 hours and only once. Send it privately:\n{a}",
         "users": "People with access:", "owner": "owner", "del": "Remove: {a}", "deleted": "Access removed: {a}",
         "joined": "New person connected: {a}", "muted": "Alerts are off for {n} h.", "unmuted": "Alerts are on.",
@@ -130,6 +137,9 @@ TEXTS = {
         "j_lock2": "lock 2 was off", "j_leak": "leak, own IP {a}", "j_exit": "foreign exit IP {a}",
         "j_noexit": "no internet through the tunnel", "j_ping": "high ping", "j_noanswer": "did not answer the poll",
         "j_updates": "firmware updates were on", "j_stale": "the server did not poll the routers", "j_moved": "moved from node {a} to {b}",
+        "b_backup": "💾 Backup", "c_backup": "Backup now",
+        "backup_ok": "💾 <b>Backup done</b> · {t}\n{s} KB · people: {u}, journal events: {e}",
+        "backup_bad": "❌ <b>Backup failed</b> · {t}\nReason: {a}. Trying again in 10 minutes.",
     },
     "zh": {
         "node": "节点", "router": "路由器", "ms": "毫秒", "min": "分钟", "h": "小时",
@@ -148,7 +158,7 @@ TEXTS = {
         "nodata": "没有最新数据", "exitw": "出口", "pingw": "到路由器的延迟", "none": "还没有路由器。",
         "hello": "完成，您已获得访问权限。路由器和节点的提醒会发送到这里。",
         "help": "📊 状态 — 所有路由器和节点的当前状态\n📜 日志 — 什么设备何时离线、持续多久\n🔕 静音 — 暂时关闭提醒",
-        "help_admin": "\n➕ 邀请 — 给新用户的一次性链接\n👥 用户 — 谁有权限，移除权限\n📶 延迟上限 — 何时提醒",
+        "help_admin": "\n➕ 邀请 — 给新用户的一次性链接\n👥 用户 — 谁有权限，移除权限\n📶 延迟上限 — 何时提醒\n💾 备份 — 包含用户和日志的文件（每晚自动发送）",
         "invite": "仅供一人使用的链接，24 小时内有效且只能用一次。请私下发送：\n{a}",
         "users": "有权限的人：", "owner": "所有者", "del": "移除：{a}", "deleted": "已移除权限：{a}",
         "joined": "新用户已连接：{a}", "muted": "提醒已关闭 {n} 小时。", "unmuted": "提醒已开启。",
@@ -172,6 +182,9 @@ TEXTS = {
         "j_lock2": "锁 2 曾关闭", "j_leak": "泄漏，自身 IP {a}", "j_exit": "未知出口 IP {a}",
         "j_noexit": "隧道无法上网", "j_ping": "延迟过高", "j_noanswer": "未响应查询",
         "j_updates": "固件更新曾开启", "j_stale": "服务器未查询路由器", "j_moved": "从节点 {a} 切换到 {b}",
+        "b_backup": "💾 备份", "c_backup": "立即备份",
+        "backup_ok": "💾 <b>备份完成</b> · {t}\n{s} KB · 用户：{u}，日志事件：{e}",
+        "backup_bad": "❌ <b>备份失败</b> · {t}\n原因：{a}。10 分钟后重试。",
     },
     "es": {
         "node": "nodo", "router": "router", "ms": "ms", "min": "min", "h": "h",
@@ -190,7 +203,7 @@ TEXTS = {
         "nodata": "sin datos recientes", "exitw": "Salida", "pingw": "Ping al router", "none": "Aún no hay routers.",
         "hello": "Listo, ya tiene acceso. Aquí llegarán los avisos de routers y nodos.",
         "help": "📊 Estado — todos los routers y nodos ahora\n📜 Registro — qué falló, cuándo y por cuánto tiempo\n🔕 Silencio — desactivar los avisos un tiempo",
-        "help_admin": "\n➕ Invitar — enlace de un solo uso para otra persona\n👥 Personas — quién tiene acceso, quitar acceso\n📶 Límite de ping — cuándo avisar",
+        "help_admin": "\n➕ Invitar — enlace de un solo uso para otra persona\n👥 Personas — quién tiene acceso, quitar acceso\n📶 Límite de ping — cuándo avisar\n💾 Copia — archivo con las personas y el registro (también llega cada noche)",
         "invite": "Enlace para una persona, válido 24 horas y una sola vez. Envíelo en privado:\n{a}",
         "users": "Tienen acceso:", "owner": "propietario", "del": "Quitar: {a}", "deleted": "Acceso retirado: {a}",
         "joined": "Se conectó una persona nueva: {a}", "muted": "Avisos desactivados {n} h.", "unmuted": "Avisos activados.",
@@ -214,6 +227,9 @@ TEXTS = {
         "j_lock2": "el candado 2 estuvo desactivado", "j_leak": "fuga, IP propia {a}", "j_exit": "IP de salida ajena {a}",
         "j_noexit": "sin internet por el túnel", "j_ping": "ping alto", "j_noanswer": "no respondía a la consulta",
         "j_updates": "las actualizaciones estaban activadas", "j_stale": "el servidor no consultaba los routers", "j_moved": "pasó del nodo {a} al {b}",
+        "b_backup": "💾 Copia", "c_backup": "Copia de seguridad ahora",
+        "backup_ok": "💾 <b>Copia de seguridad hecha</b> · {t}\n{s} KB · personas: {u}, eventos del registro: {e}",
+        "backup_bad": "❌ <b>Copia de seguridad fallida</b> · {t}\nMotivo: {a}. Lo intentaré de nuevo en 10 minutos.",
     },
 }
 
@@ -250,13 +266,15 @@ def parse_list(text):
 
 
 def snapshot():
-    """Current state, or None when gpx-hub did not answer (then nothing is concluded)."""
+    """Current state, or None when gpx-hub does not refresh it (then nothing is concluded)."""
+    path = os.path.join(HUB_DIR, "online")
     try:
-        res = subprocess.run([HUB_BIN, "list", "--raw"], capture_output=True, text=True, timeout=30, check=True)
-    except (OSError, subprocess.SubprocessError) as e:
-        log("gpx-hub list: %s" % type(e).__name__)
+        age = time.time() - os.stat(path).st_mtime
+    except OSError:
+        age = ONLINE_FRESH + 1
+    if age > ONLINE_FRESH:
         return None
-    return {"online": parse_list(res.stdout), "status": parse_status(read_file(HUB_STATE))}
+    return {"online": parse_list(read_file(path)), "status": parse_status(read_file(os.path.join(HUB_DIR, "status")))}
 
 
 def ip_of(value):
@@ -546,8 +564,19 @@ class Api:
         self._base = "https://api.telegram.org/bot%s/" % token
 
     def __call__(self, method, http_wait=20, **params):
-        req = urllib.request.Request(
-            self._base + method, json.dumps(params).encode(), {"Content-Type": "application/json"})
+        return self._post(method, json.dumps(params).encode(), "application/json", http_wait)
+
+    def send_file(self, chat, name, data, caption):
+        edge = secrets.token_hex(16)
+        fields = {"chat_id": str(chat), "caption": caption, "parse_mode": "HTML", "disable_notification": "true"}
+        body = "".join('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' % (edge, k, v) for k, v in fields.items())
+        body += '--%s\r\nContent-Disposition: form-data; name="document"; filename="%s"\r\n' % (edge, name)
+        body += "Content-Type: application/gzip\r\n\r\n"
+        self._post("sendDocument", body.encode() + data + ("\r\n--%s--\r\n" % edge).encode(),
+                   "multipart/form-data; boundary=" + edge, 60)
+
+    def _post(self, method, body, ctype, http_wait):
+        req = urllib.request.Request(self._base + method, body, {"Content-Type": ctype})
         try:
             with urllib.request.urlopen(req, timeout=http_wait) as r:
                 return json.load(r)["result"]
@@ -574,6 +603,23 @@ def button_command(text):
             if text == texts["b_" + name]:
                 return "/" + name
     return ""
+
+
+def pack_backup(state, journal):
+    """tar.gz with everything needed to restore the bot, except the token"""
+    keep = {k: v for k, v in state.items() if k not in ("outbox", "offset")}
+    files = {"state.json": json.dumps(keep, ensure_ascii=False), "events.jsonl": journal}
+    for name in ("docker-compose.yml", ".env"):
+        text = read_file(os.path.join(APP_DIR, name))
+        if text:
+            files[name] = text
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, text in files.items():
+            info = tarfile.TarInfo(name)
+            info.size, info.mode, info.mtime = len(text.encode()), 0o600, int(time.time())
+            tar.addfile(info, io.BytesIO(text.encode()))
+    return buf.getvalue()
 
 
 def digest(code):
@@ -645,7 +691,7 @@ class Bot:
             self.save()
 
     def set_commands(self, chat, admin):
-        names = ["status", "log", "mute", "help"] + (["invite", "users", "ping"] if admin else [])
+        names = ["status", "log", "mute", "help"] + (["invite", "users", "ping", "backup"] if admin else [])
         try:
             self.api("setMyCommands", scope={"type": "chat", "chat_id": int(chat)},
                      commands=[{"command": n, "description": self.lang("c_" + n)} for n in names])
@@ -712,7 +758,7 @@ class Bot:
         if not user:
             return  # strangers get no answer at all
         common = {"/status": self.cmd_status, "/log": self.cmd_log, "/mute": self.cmd_mute, "/leave": self.ask_leave}
-        owner = {"/invite": self.cmd_invite, "/users": self.cmd_users, "/ping": self.cmd_ping}
+        owner = {"/invite": self.cmd_invite, "/users": self.cmd_users, "/ping": self.cmd_ping, "/backup": self.cmd_backup}
         cmd = button_command(msg.get("text") or "") or cmd
         action = common.get(cmd) or (owner.get(cmd) if user["admin"] else None)
         if action:
@@ -780,6 +826,39 @@ class Bot:
         keys = [(str(n), "ping:%d" % n) for n in PING_LIMITS]
         self.say(uid, self.lang("ping_ask", n=self.st.get("limit", PING_LIMIT)), reply_markup=inline(keys))
 
+    def cmd_backup(self, uid, _arg, now):
+        self.backup([uid], now)
+
+    def backup(self, chats, now):
+        """Send the backup file to these owners. -> True when everybody got it"""
+        data = pack_backup(self.st, read_file(self.journal.path))
+        name = time.strftime("gpx-bot-%Y-%m-%d_%H-%M.tar.gz", time.localtime(now))
+        done = True
+        for uid in chats:
+            text = self.lang("backup_ok", t=local_time(now), s="%.1f" % (len(data) / 1024),
+                             u=len(self.st["users"]), e=len(self.journal.read()))
+            try:
+                self.api.send_file(uid, name, data, text)
+            except ApiError as e:
+                done = e.code == 403 and done  # 403: this owner blocked the bot, nothing to retry
+                log("backup: %s" % e)
+                self.say(uid, self.lang("backup_bad", t=local_time(now), a=html.escape(str(e))), disable_notification=True)
+        log("backup %s" % ("sent" if done else "failed"))
+        return done
+
+    def nightly_backup(self, now):
+        """Once a day after BACKUP_AT, also when the bot was off at that time."""
+        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        due = time.strftime("%H:%M", time.localtime(now)) >= BACKUP_AT
+        if not due or not self.admins() or self.st.get("backup_day") == day or now < self.st.get("backup_retry", 0):
+            return
+        if self.backup(self.admins(), now):
+            self.st["backup_day"] = day
+        else:
+            self.st["backup_retry"] = now + BACKUP_RETRY
+        self.journal.trim(now)
+        self.save()
+
     def on_button(self, q, now):
         uid = str(q.get("from", {}).get("id"))
         user = self.st["users"].get(uid)
@@ -828,7 +907,9 @@ class Bot:
     def check(self, now):
         snap = snapshot()
         if snap is None:
+            self.blind(now)
             return
+        self.st.pop("blind", None)
         self.st["mon"], events = evaluate(self.st["mon"], snap, self.st.get("limit", PING_LIMIT), now)
         try:
             self.journal.add(events, now)
@@ -841,6 +922,16 @@ class Bot:
             for uid, user in self.st["users"].items():
                 if user.get("mute", 0) <= now:
                     self.say(uid, text)
+        self.save()
+
+    def blind(self, now):
+        """gpx-hub stopped refreshing its files: say it once, after 10 minutes"""
+        since = self.st.setdefault("blind", now)
+        if since and now - since >= 600:
+            self.st["blind"] = 0
+            log("no fresh data from gpx-hub")
+            for uid in self.st["users"]:
+                self.say(uid, "⚠️ " + self.lang("stale"))
         self.save()
 
     def updates(self):
@@ -875,7 +966,10 @@ class Bot:
             if time.time() >= next_check:
                 next_check = time.time() + CHECK_EVERY
                 self.check(int(time.time()))
+                self.nightly_backup(int(time.time()))
             self.flush()
+            with open(ALIVE, "w", encoding="utf-8"):
+                pass
 
 
 def visible(text):
@@ -899,9 +993,8 @@ def main():
     token = read_file(os.path.join(CRED_DIR, "bot.token")).strip()
     if not re.fullmatch(r"\d+:[A-Za-z0-9_-]{30,}", token):
         sys.exit("no token: gpx-hub bot setup")
-    lang = re.search(r"^HUB_LANG=(\w+)", read_file(HUB_CONF), re.M)
     owner = read_file(os.path.join(CRED_DIR, "bot.owner"))
-    Bot(Api(token), Lang(lang.group(1) if lang else "en"), os.path.join(STATE_DIR, "state.json"), owner).run()
+    Bot(Api(token), Lang(os.environ.get("BOT_LANG", "en")), os.path.join(STATE_DIR, "state.json"), owner).run()
 
 
 if __name__ == "__main__":
