@@ -491,7 +491,10 @@ class Lang:
     def journal(self, rows, items, started, days, now, online=None):
         """rows: finished events; items: what the monitor sees wrong right now; online: {router: bool}"""
         since = now - days * 86400
-        going = [[now, *key.split("|"), i.get("value", ""), "", now - i["since"]] for key, i in items.items() if i["sent"]]
+        # a lost tunnel is shown at once; only the alert waits (OFFLINE_AFTER)
+        going = [[now, *key.split("|"), i.get("value", ""), "", now - i["since"]] for key, i in items.items()
+                 if i["sent"] or key.endswith("|offline")]
+        going.sort(key=lambda r: r[5])
         done = [r for r in rows if r[0] >= since]
         # every event is two lines, its start and its end; newest first, what still goes on is on top
         lines = [(r[0], 1, self.journal_end(r)) for r in done if r[2] != "moved" and "cut" not in r[6:]]

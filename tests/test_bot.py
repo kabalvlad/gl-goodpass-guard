@@ -463,6 +463,10 @@ class JournalText(unittest.TestCase):
         self.assertLess(text.index("до сих пор"), text.index("замок 1 был открыт"))
         self.assertNotIn("высокий пинг", text)
 
+    def test_lost_tunnel_is_shown_before_the_alert(self):
+        text = self.text([], {"c1|offline": {"since": self.NOW - 60, "sent": False}})
+        self.assertIn("<b>c1</b> связь пропала, 1 мин (до сих пор)", text)
+
     def test_many_events_fit_in_one_message(self):
         rows = [[self.NOW - i, "very-long-router-name-%d" % (i % 20), "offline", "", "", 60] for i in range(500)]
         for code in bot.TEXTS:
