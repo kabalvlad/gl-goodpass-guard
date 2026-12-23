@@ -146,3 +146,15 @@ test_update_refreshes_another_build_with_the_same_version() {
 	gpg update >/dev/null 2>&1
 	grep -q "^sudo sh .*gpx-hub.* install" "$MOCK_LOG" || fail "a test build was left in place"
 }
+
+test_update_refreshes_a_changed_telegram_bot() {
+	echo server >"$GPX_DEVICE_FILE"
+	echo 'exit 0' >"$MOCK_OUT/curl"
+	cp "$REPO/hub/gpx-hub" "$SB/bin/gpx-hub"
+	cp "$REPO/hub/gpx-bot" "$HUB_BOT_BIN"
+	gpg update </dev/null >/dev/null 2>&1
+	grep -q "^sudo sh .*gpx-hub.* install" "$MOCK_LOG" && fail "refreshed a current bot"
+	echo "# old build" >>"$HUB_BOT_BIN"
+	gpg update </dev/null >/dev/null 2>&1
+	grep -q "^sudo sh .*gpx-hub.* install" "$MOCK_LOG" || fail "an old bot was left in place"
+}
