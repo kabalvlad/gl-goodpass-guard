@@ -151,6 +151,7 @@ test_update_refreshes_a_changed_telegram_bot() {
 	echo server >"$GPX_DEVICE_FILE"
 	echo 'exit 0' >"$MOCK_OUT/curl"
 	cp "$REPO/hub/gpx-hub" "$SB/bin/gpx-hub"
+	chmod +x "$SB/bin/gpx-hub"
 	cp "$REPO/hub/gpx-bot" "$HUB_BOT_BIN"
 	gpg update </dev/null >/dev/null 2>&1
 	grep -q "^sudo sh .*gpx-hub.* install" "$MOCK_LOG" && fail "refreshed a current bot"
