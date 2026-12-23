@@ -38,7 +38,8 @@ class Alerts(unittest.TestCase):
         self.now += after
         ts = kw.pop("ts", self.now)
         self.mon, events = bot.evaluate(self.mon, snap(ts, **kw), 200, self.now)
-        return [e[:3] for e in events]
+        self.quiet = [e[1:] for e in events if e[0] == "quiet"]
+        return [e[:3] for e in events if e[0] != "quiet"]
 
     def test_all_fine_is_silent(self):
         for _ in range(5):
@@ -55,6 +56,12 @@ class Alerts(unittest.TestCase):
         self.look(60, client_on=False)
         self.look(60, client_on=False)
         self.assertEqual(self.look(60), [])
+        self.assertEqual(self.quiet, [("c1", "offline", "", 120)], "but the journal has it")
+
+    def test_problem_cut_off_by_offline_goes_to_the_journal(self):
+        self.look(300, client=CLIENT.replace("lock1=on", "lock1=off"))
+        self.assertEqual(self.look(60, client_on=False), [])
+        self.assertEqual(self.quiet, [("c1", "lock1", "", 60)])
 
     def test_node_offline_is_reported(self):
         self.look(60, node_on=False)
@@ -250,6 +257,23 @@ class People(unittest.TestCase):
         self.assertEqual(len(self.api.sent), 1)
         self.assertIn("keyboard", self.api.sent[0][1]["reply_markup"])
 
+    def test_journal_button(self):
+        self.two_people()
+        self.assertIn("ничего не случилось", self.send(2, "📜 Журнал")[0][1])
+        start = self.now
+        self.b.check(self.now)
+        for step in range(5):  # 4 minutes without a tunnel
+            self.now = start + 60 * (step + 1)
+            bot.snapshot = lambda: snap(self.now, client_on=step == 4)
+            self.b.check(self.now)
+        text = self.send(2, "📜 Журнал")[-1][1]
+        self.assertIn('<tg-time unix="%d"' % (start + 60), text)
+        self.assertIn("<b>c1</b> не в сети, 4 мин", text)
+        self.assertIn("4 мин (1 раз)", text)
+        self.assertIn("7 дней", self.press(2, "log:7")[0][0])
+        self.assertEqual(self.press(2, "log:999"), [])
+        self.assertEqual(os.stat(self.b.journal.path).st_mode & 0o777, 0o600)
+
     def test_mute_ping_and_refresh_buttons(self):
         self.two_people()
         self.press(2, "mute:8")
@@ -330,6 +354,45 @@ class RealHttp(unittest.TestCase):
         self.assertEqual(calls[0][1]["timeout"], bot.LONG_POLL)
         self.assertEqual([c[0] for c in calls].count("sendMessage"), 2)
         self.assertEqual(b.admins(), ["1"])
+
+
+class JournalText(unittest.TestCase):
+    NOW = 10000000
+
+    def text(self, rows, items=None, days=1, code="ru"):
+        return bot.Lang(code).journal(rows, items or {}, 0, days, self.NOW)
+
+    def test_going_on_is_on_top_and_time_before_the_period_is_not_counted(self):
+        items = {"c1|offline": {"since": self.NOW - 5 * 86400, "sent": True}, "c2|ping": {"since": 1, "sent": False}}
+        text = self.text([[self.NOW - 100, "c2", "lock1", "", "", 600]], items)
+        self.assertIn("c1</b> — 24 ч 0 мин (1 раз)", text)
+        self.assertLess(text.index("до сих пор"), text.index("замок 1 был открыт"))
+        self.assertNotIn("высокий пинг", text)
+
+    def test_many_events_fit_in_one_message(self):
+        rows = [[self.NOW - i, "very-long-router-name-%d" % (i % 20), "offline", "", "", 60] for i in range(500)]
+        for code in bot.TEXTS:
+            text = self.text(rows, days=30, code=code)
+            self.assertEqual(len(bot.split_text(text)), 1)
+            self.assertLessEqual(text.count("<tg-time") + text.count("<b>"), 100)
+        self.assertIn("ещё 470", self.text(rows))
+
+    def test_file_survives_a_broken_line_and_is_trimmed(self):
+        with tempfile.TemporaryDirectory() as d:
+            j = bot.Journal(os.path.join(d, "e.jsonl"))
+            j.add([("fixed", "c1", "offline", "", 60), ("bad", "c1", "ping", 300, 250)], 100)
+            with open(j.path, "a", encoding="utf-8") as f:
+                f.write('[5, "c1"\n')
+            j.add([("moved", "c1", "", "n1", "n2")], bot.LOG_KEEP + 200)
+            self.assertEqual([r[2] for r in j.read()], ["offline", "moved"])
+            j.trim(bot.LOG_KEEP + 200)
+            self.assertEqual([r[2] for r in j.read()], ["moved"])
+
+    def test_every_kind_has_a_text(self):
+        kinds = ("offline", "nogp", "lock1", "lock2", "leak", "exit", "noexit", "ping", "noanswer", "stale", "updates", "moved")
+        for code in bot.TEXTS:
+            for kind in kinds:
+                self.assertTrue(bot.Lang(code).journal_line([100, "c1", kind, "A", "B", 60], False))
 
 
 class Texts(unittest.TestCase):

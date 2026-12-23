@@ -4,6 +4,7 @@
 Runs on the meeting server as an unprivileged systemd service (see "gpx-hub bot setup").
 Reads what gpx-hub already knows (router list, live tunnels, status file) and never logs in
 to a router. Only invited people get answers: strangers are ignored without a word.
+One file on purpose (a third of it is the texts in four languages): installing it is a copy.
 """
 import hashlib
 import html
@@ -34,8 +35,13 @@ OUTBOX_MAX = 200
 MUTE_HOURS = (1, 8, 24)
 PING_LIMITS = (150, 200, 250, 300, 500)
 # Buttons under the chat: rows of command names; the second part is for owners only.
-KEYS_ALL = (("status",), ("mute", "help"))
+KEYS_ALL = (("status", "log"), ("mute", "help"))
 KEYS_ADMIN = (("invite", "users"), ("ping",))
+KEYS_VERSION = 2      # +1 when the keyboard changes: everybody gets the new one once
+LOG_DAYS = (1, 7, 30)
+LOG_KEEP = 90 * 86400 # s the journal is kept
+LOG_LINES = 30        # Telegram allows 100 formatted pieces in one message
+ICONS = {"leak": "🚨", "offline": "🔴", "moved": "🔀"}
 # How many router polls (one every 5 min) must agree before the alert goes out.
 POLLS_NEEDED = {"leak": 1, "lock1": 1, "lock2": 1}
 POLLS_DEFAULT = 2
@@ -57,7 +63,7 @@ TEXTS = {
         "status": "Состояние роутеров", "age": "опрос {n} мин назад", "off": "не в сети",
         "nodata": "нет свежих данных", "exitw": "Выход", "pingw": "Пинг", "none": "Роутеров пока нет.",
         "hello": "Готово, доступ открыт. Сюда будут приходить оповещения о роутерах и нодах.",
-        "help": "📊 Состояние — все роутеры и ноды сейчас\n🔕 Тишина — на время выключить оповещения",
+        "help": "📊 Состояние — все роутеры и ноды сейчас\n📜 Журнал — кто, когда и на сколько отваливался\n🔕 Тишина — на время выключить оповещения",
         "help_admin": "\n➕ Пригласить — одноразовая ссылка для нового человека\n👥 Люди — кто подключён, убрать доступ\n📶 Порог пинга — с какого значения предупреждать",
         "invite": "Ссылка на одного человека, работает 24 часа и один раз. Перешлите её лично:\n{a}",
         "users": "Доступ есть у:", "owner": "владелец", "del": "Убрать: {a}", "deleted": "Доступ убран: {a}",
@@ -70,10 +76,18 @@ TEXTS = {
         "b_refresh": "🔄 Обновить", "b_on": "🔔 Включить оповещения", "b_yes": "Да",
         "b_no": "Отмена", "b_leave": "🚪 Отключиться от бота", "mute_ask": "На сколько выключить оповещения?",
         "ping_ask": "Сейчас порог {n} мс. Предупреждать, если пинг выше:", "sure_del": "Убрать доступ у {a}?", "sure_leave": "Отключиться от бота? Чтобы вернуться, понадобится новая ссылка.",
-        "cancel": "Отменено.", "kb": "Управление теперь кнопками внизу.",
+        "cancel": "Отменено.", "kb": "Кнопки внизу обновлены.",
         "lockn": "Замок {n}", "upd": "Обновления", "upd_on": "включены", "upd_off": "выключены",
         "updates": "{w} <b>{r}</b>: обновления прошивки включены",
         "usedby": "Через неё выходят: {a}", "path": "{a} мс (сервер → роутер {b} + через ноду {c})",
+        "b_log": "📜 Журнал", "c_log": "Журнал событий", "log": "Журнал",
+        "d1": "Сутки", "d7": "7 дней", "d30": "30 дней",
+        "log_empty": "За это время ничего не случилось.", "log_since": "Журнал ведётся с {a}.", "log_down": "Не в сети, всего:",
+        "log_times": "{b} ({n} раз)", "log_more": "…и ещё {n} более старых", "now": "до сих пор",
+        "j_offline": "не в сети", "j_nogp": "GoodPass не работал", "j_lock1": "замок 1 был открыт",
+        "j_lock2": "замок 2 был выключен", "j_leak": "утечка, свой IP {a}", "j_exit": "чужой выходной IP {a}",
+        "j_noexit": "нет интернета через туннель", "j_ping": "высокий пинг", "j_noanswer": "не отвечал на опрос",
+        "j_updates": "были включены обновления", "j_stale": "сервер не опрашивал роутеры", "j_moved": "перешёл с ноды {a} на {b}",
     },
     "en": {
         "node": "node", "router": "router", "ms": "ms", "min": "min", "h": "h",
@@ -91,7 +105,7 @@ TEXTS = {
         "status": "Router status", "age": "polled {n} min ago", "off": "offline",
         "nodata": "no fresh data", "exitw": "Exit", "pingw": "Ping", "none": "No routers yet.",
         "hello": "Done, you have access. Router and node alerts will arrive here.",
-        "help": "📊 Status — all routers and nodes now\n🔕 Silence — switch alerts off for a while",
+        "help": "📊 Status — all routers and nodes now\n📜 Journal — what went down, when and for how long\n🔕 Silence — switch alerts off for a while",
         "help_admin": "\n➕ Invite — one-time link for a new person\n👥 People — who has access, remove access\n📶 Ping limit — when to warn",
         "invite": "Link for one person, works for 24 hours and only once. Send it privately:\n{a}",
         "users": "People with access:", "owner": "owner", "del": "Remove: {a}", "deleted": "Access removed: {a}",
@@ -104,10 +118,18 @@ TEXTS = {
         "b_refresh": "🔄 Refresh", "b_on": "🔔 Alerts on", "b_yes": "Yes",
         "b_no": "Cancel", "b_leave": "🚪 Disconnect from the bot", "mute_ask": "How long should alerts be off?",
         "ping_ask": "The limit is {n} ms now. Warn when ping is above:", "sure_del": "Remove access for {a}?", "sure_leave": "Disconnect from the bot? You will need a new link to come back.",
-        "cancel": "Cancelled.", "kb": "Use the buttons below from now on.",
+        "cancel": "Cancelled.", "kb": "The buttons below were updated.",
         "lockn": "Lock {n}", "upd": "Updates", "upd_on": "on", "upd_off": "off",
         "updates": "{w} <b>{r}</b>: firmware updates are on",
         "usedby": "Clients going through it: {a}", "path": "{a} ms (server → router {b} + through the node {c})",
+        "b_log": "📜 Journal", "c_log": "Event journal", "log": "Journal",
+        "d1": "24 hours", "d7": "7 days", "d30": "30 days",
+        "log_empty": "Nothing happened in this period.", "log_since": "The journal starts at {a}.", "log_down": "Offline, total:",
+        "log_times": "{b} ({n}×)", "log_more": "…and {n} older", "now": "still going on",
+        "j_offline": "offline", "j_nogp": "GoodPass was down", "j_lock1": "lock 1 was open",
+        "j_lock2": "lock 2 was off", "j_leak": "leak, own IP {a}", "j_exit": "foreign exit IP {a}",
+        "j_noexit": "no internet through the tunnel", "j_ping": "high ping", "j_noanswer": "did not answer the poll",
+        "j_updates": "firmware updates were on", "j_stale": "the server did not poll the routers", "j_moved": "moved from node {a} to {b}",
     },
     "zh": {
         "node": "节点", "router": "路由器", "ms": "毫秒", "min": "分钟", "h": "小时",
@@ -125,7 +147,7 @@ TEXTS = {
         "status": "路由器状态", "age": "{n} 分钟前查询", "off": "离线",
         "nodata": "没有最新数据", "exitw": "出口", "pingw": "延迟", "none": "还没有路由器。",
         "hello": "完成，您已获得访问权限。路由器和节点的提醒会发送到这里。",
-        "help": "📊 状态 — 所有路由器和节点的当前状态\n🔕 静音 — 暂时关闭提醒",
+        "help": "📊 状态 — 所有路由器和节点的当前状态\n📜 日志 — 什么设备何时离线、持续多久\n🔕 静音 — 暂时关闭提醒",
         "help_admin": "\n➕ 邀请 — 给新用户的一次性链接\n👥 用户 — 谁有权限，移除权限\n📶 延迟上限 — 何时提醒",
         "invite": "仅供一人使用的链接，24 小时内有效且只能用一次。请私下发送：\n{a}",
         "users": "有权限的人：", "owner": "所有者", "del": "移除：{a}", "deleted": "已移除权限：{a}",
@@ -138,10 +160,18 @@ TEXTS = {
         "b_refresh": "🔄 刷新", "b_on": "🔔 开启提醒", "b_yes": "是",
         "b_no": "取消", "b_leave": "🚪 断开与机器人的连接", "mute_ask": "关闭提醒多长时间？",
         "ping_ask": "当前上限 {n} 毫秒。延迟高于以下值时提醒：", "sure_del": "移除 {a} 的权限？", "sure_leave": "断开与机器人的连接？需要新链接才能回来。",
-        "cancel": "已取消。", "kb": "现在可以使用下方按钮操作。",
+        "cancel": "已取消。", "kb": "下方按钮已更新。",
         "lockn": "锁 {n}", "upd": "更新", "upd_on": "已开启", "upd_off": "已关闭",
         "updates": "{w} <b>{r}</b>：固件更新已开启",
         "usedby": "经此节点上网：{a}", "path": "{a} 毫秒（服务器 → 路由器 {b} + 经节点 {c}）",
+        "b_log": "📜 日志", "c_log": "事件日志", "log": "日志",
+        "d1": "24 小时", "d7": "7 天", "d30": "30 天",
+        "log_empty": "这段时间没有发生任何事件。", "log_since": "日志开始于 {a}。", "log_down": "离线总计：",
+        "log_times": "{b}（{n} 次）", "log_more": "…以及更早的 {n} 条", "now": "仍在持续",
+        "j_offline": "离线", "j_nogp": "GoodPass 未工作", "j_lock1": "锁 1 曾打开",
+        "j_lock2": "锁 2 曾关闭", "j_leak": "泄漏，自身 IP {a}", "j_exit": "未知出口 IP {a}",
+        "j_noexit": "隧道无法上网", "j_ping": "延迟过高", "j_noanswer": "未响应查询",
+        "j_updates": "固件更新曾开启", "j_stale": "服务器未查询路由器", "j_moved": "从节点 {a} 切换到 {b}",
     },
     "es": {
         "node": "nodo", "router": "router", "ms": "ms", "min": "min", "h": "h",
@@ -159,7 +189,7 @@ TEXTS = {
         "status": "Estado de los routers", "age": "consultado hace {n} min", "off": "sin conexión",
         "nodata": "sin datos recientes", "exitw": "Salida", "pingw": "Ping", "none": "Aún no hay routers.",
         "hello": "Listo, ya tiene acceso. Aquí llegarán los avisos de routers y nodos.",
-        "help": "📊 Estado — todos los routers y nodos ahora\n🔕 Silencio — desactivar los avisos un tiempo",
+        "help": "📊 Estado — todos los routers y nodos ahora\n📜 Registro — qué falló, cuándo y por cuánto tiempo\n🔕 Silencio — desactivar los avisos un tiempo",
         "help_admin": "\n➕ Invitar — enlace de un solo uso para otra persona\n👥 Personas — quién tiene acceso, quitar acceso\n📶 Límite de ping — cuándo avisar",
         "invite": "Enlace para una persona, válido 24 horas y una sola vez. Envíelo en privado:\n{a}",
         "users": "Tienen acceso:", "owner": "propietario", "del": "Quitar: {a}", "deleted": "Acceso retirado: {a}",
@@ -172,10 +202,18 @@ TEXTS = {
         "b_refresh": "🔄 Actualizar", "b_on": "🔔 Activar avisos", "b_yes": "Sí",
         "b_no": "Cancelar", "b_leave": "🚪 Desconectarse del bot", "mute_ask": "¿Cuánto tiempo sin avisos?",
         "ping_ask": "El límite ahora es {n} ms. Avisar si el ping supera:", "sure_del": "¿Quitar el acceso a {a}?", "sure_leave": "¿Desconectarse del bot? Para volver necesitará un enlace nuevo.",
-        "cancel": "Cancelado.", "kb": "Ahora se maneja con los botones de abajo.",
+        "cancel": "Cancelado.", "kb": "Los botones de abajo se han actualizado.",
         "lockn": "Candado {n}", "upd": "Actualizaciones", "upd_on": "activadas", "upd_off": "desactivadas",
         "updates": "{w} <b>{r}</b>: las actualizaciones de firmware están activadas",
         "usedby": "Salen por él: {a}", "path": "{a} ms (servidor → router {b} + por el nodo {c})",
+        "b_log": "📜 Registro", "c_log": "Registro de eventos", "log": "Registro",
+        "d1": "24 horas", "d7": "7 días", "d30": "30 días",
+        "log_empty": "No pasó nada en este periodo.", "log_since": "El registro empieza el {a}.", "log_down": "Sin conexión, total:",
+        "log_times": "{b} ({n} veces)", "log_more": "…y {n} más antiguos", "now": "sigue así",
+        "j_offline": "sin conexión", "j_nogp": "GoodPass no funcionaba", "j_lock1": "el candado 1 estuvo abierto",
+        "j_lock2": "el candado 2 estuvo desactivado", "j_leak": "fuga, IP propia {a}", "j_exit": "IP de salida ajena {a}",
+        "j_noexit": "sin internet por el túnel", "j_ping": "ping alto", "j_noanswer": "no respondía a la consulta",
+        "j_updates": "las actualizaciones estaban activadas", "j_stale": "el servidor no consultaba los routers", "j_moved": "pasó del nodo {a} al {b}",
     },
 }
 
@@ -306,7 +344,8 @@ def confirmed(kind, item, now):
 def evaluate(mon, snap, limit, now):
     """One look. -> (new monitor state, events [(type, router, kind, a, b)])
 
-    type: bad | fixed | moved. The first look adopts what is already wrong silently.
+    type: bad | fixed | moved go to people, "quiet" only to the journal (a drop too short for
+    an alert, or a problem cut off by "offline"). The first look adopts problems silently.
     """
     first = not mon
     via = {n: v for n, v in mon.get("via", {}).items() if n in snap["online"]}
@@ -337,9 +376,12 @@ def evaluate(mon, snap, limit, now):
         if kind != "offline" and name in unknown:
             items[key] = item  # no fresh data: neither broken again nor fixed
         elif kind != "offline" and snap["online"].get(name) is False:
-            continue  # "offline" says it all
+            if item["sent"]:  # "offline" says it all from now on
+                events.append(("quiet", name, kind, item.get("value", ""), now - item["since"]))
         elif item["sent"]:
             events.append(("fixed", name, kind, item.get("value", ""), now - item["since"]))
+        elif kind == "offline":
+            events.append(("quiet", name, kind, "", now - item["since"]))
     by_ip = {ip: n for n, ip in nodes.items()}
     for name in snap["online"]:
         st = snap["status"].get(name, {})
@@ -350,6 +392,45 @@ def evaluate(mon, snap, limit, now):
             events.append(("moved", name, "", via[name], node))
         via[name] = node
     return {"nodes": nodes, "items": items, "via": via}, events
+
+
+class Journal:
+    """Finished events, one JSON list per line: [end, router, kind, a, b, seconds]"""
+
+    def __init__(self, path):
+        self.path = path
+
+    def add(self, events, now):
+        rows = [[now, name, "moved", a, b, 0] if typ == "moved" else [now, name, kind, a, "", b]
+                for typ, name, kind, a, b in events if typ != "bad"]
+        if not rows:
+            return
+        with open(os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as f:
+            f.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+
+    def read(self, since=0):
+        rows = []
+        for line in read_file(self.path).splitlines():
+            try:
+                row = json.loads(line)
+                if len(row) == 6 and row[0] >= since:
+                    rows.append(row)
+            except (ValueError, TypeError):
+                continue  # a line cut off by a power loss
+        return rows
+
+    def trim(self, now):
+        old, keep = self.read(), self.read(now - LOG_KEEP)
+        if len(old) == len(keep):
+            return
+        with open(os.open(self.path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in keep)
+        os.replace(self.path + ".tmp", self.path)
+
+
+def local_time(ts):
+    """Telegram shows it in the reader's own time zone; old apps show the UTC text."""
+    return '<tg-time unix="%d" format="dt">%s UTC</tg-time>' % (ts, time.strftime("%d.%m %H:%M", time.gmtime(ts)))
 
 
 class Lang:
@@ -375,13 +456,47 @@ class Lang:
             # the old text describes the problem: strike it out, the news is "fixed"
             kw["b"] = "—" if kind == "ping" else kw["b"]
             return "✅ <s>%s</s> — %s" % (self(kind, **kw), self("fixed", t=self.duration(b)))
-        icon = {"leak": "🚨", "offline": "🔴"}.get(kind, "⚠️")
+        icon = ICONS.get(kind, "⚠️")
         text = "%s %s" % (icon, self(kind, **kw))
         if kind in ("offline", "nogp") and a:
             text += ". " + self("usedby", a=kw["a"])
         elif kind == "noexit" and a:
             text += " (%s %s)" % (self("node"), kw["a"])
         return text
+
+    def journal(self, rows, items, started, days, now):
+        """rows: finished events; items: what the monitor sees wrong right now"""
+        since = now - days * 86400
+        going = [[now, *key.split("|"), i.get("value", ""), "", now - i["since"]] for key, i in items.items() if i["sent"]]
+        # newest start first; what still goes on is on top
+        done = sorted((r for r in rows if r[0] >= since), key=lambda r: r[0] - r[5], reverse=True)
+        out = ["<b>%s · %s</b>" % (self("log"), self("d%d" % days))]
+        down = {}
+        for end, name, kind, _a, _b, sec in done + going:
+            if kind == "offline":
+                n, total = down.get(name, (0, 0))
+                down[name] = (n + 1, total + end - max(end - sec, since))
+        if down:
+            out.append("\n" + self("log_down"))
+            out += ["• <b>%s</b> — %s" % (html.escape(name), self("log_times", b=self.duration(total), n=n))
+                    for name, (n, total) in sorted(down.items(), key=lambda x: -x[1][1])[:10]]
+        out.append("")
+        out += [self.journal_line(r, True) for r in going] + [self.journal_line(r, False) for r in done[:LOG_LINES]]
+        if len(done) > LOG_LINES:
+            out.append(self("log_more", n=len(done) - LOG_LINES))
+        if not done and not going:
+            out.append(self("log_empty"))
+        if started > since:
+            out.append("\n<i>%s</i>" % self("log_since", a=local_time(started)))
+        return "\n".join(out)
+
+    def journal_line(self, row, going):
+        end, name, kind, a, b, sec = row
+        what = self("j_" + kind, a=html.escape(str(a)), b=html.escape(str(b)))
+        line = "%s %s — %s%s" % (ICONS.get(kind, "⚠️"), local_time(end - sec), "<b>%s</b> " % html.escape(name) if name else "", what)
+        if kind == "moved":
+            return line
+        return line + ", " + self.duration(sec) + (" (%s)" % self("now") if going else "")
 
     def status(self, snap, nodes, now):
         if not snap["online"]:
@@ -474,6 +589,8 @@ class Bot:
         self.st = json.loads(text) if text else {}
         for key, empty in (("users", {}), ("invites", {}), ("mon", {}), ("outbox", []), ("used", [])):
             self.st.setdefault(key, empty)
+        self.journal = Journal(os.path.join(os.path.dirname(state_file), "events.jsonl"))
+        self.st.setdefault("log_start", int(time.time()))
         self.owner_cred = owner_cred.split()  # "SHA256 EXPIRES"
         self.name = ""
 
@@ -498,8 +615,8 @@ class Bot:
     def greet_old_users(self):
         """People who joined before the buttons appeared get them once."""
         for uid, user in self.st["users"].items():
-            if not user.get("kb"):
-                user["kb"] = True
+            if user.get("kb") != KEYS_VERSION:
+                user["kb"] = KEYS_VERSION
                 self.say(uid, self.lang("kb"), reply_markup=self.keyboard(uid))
 
     def edit(self, q, text, markup=None):
@@ -529,7 +646,7 @@ class Bot:
             self.save()
 
     def set_commands(self, chat, admin):
-        names = ["status", "mute", "help"] + (["invite", "users", "ping"] if admin else [])
+        names = ["status", "log", "mute", "help"] + (["invite", "users", "ping"] if admin else [])
         try:
             self.api("setMyCommands", scope={"type": "chat", "chat_id": int(chat)},
                      commands=[{"command": n, "description": self.lang("c_" + n)} for n in names])
@@ -557,7 +674,7 @@ class Bot:
             return
         known = self.st["users"].get(uid, {})
         label = " ".join(filter(None, [person.get("first_name"), "@" + person["username"] if person.get("username") else ""]))
-        self.st["users"][uid] = {"name": label or uid, "admin": admin or known.get("admin", False), "mute": 0, "kb": True}
+        self.st["users"][uid] = {"name": label or uid, "admin": admin or known.get("admin", False), "mute": 0, "kb": KEYS_VERSION}
         self.save()
         log("user joined, admin=%s" % admin)
         self.set_commands(uid, self.st["users"][uid]["admin"])
@@ -595,7 +712,7 @@ class Bot:
         user = self.st["users"].get(uid)
         if not user:
             return  # strangers get no answer at all
-        common = {"/status": self.cmd_status, "/mute": self.cmd_mute, "/leave": self.ask_leave}
+        common = {"/status": self.cmd_status, "/log": self.cmd_log, "/mute": self.cmd_mute, "/leave": self.ask_leave}
         owner = {"/invite": self.cmd_invite, "/users": self.cmd_users, "/ping": self.cmd_ping}
         cmd = button_command(msg.get("text") or "") or cmd
         action = common.get(cmd) or (owner.get(cmd) if user["admin"] else None)
@@ -615,6 +732,14 @@ class Bot:
 
     def cmd_status(self, uid, _arg, now):
         self.say(uid, self.status_text(now), reply_markup=self.refresh_key())
+
+    def log_message(self, days, now):
+        text = self.lang.journal(self.journal.read(now - days * 86400), self.st["mon"].get("items", {}), self.st["log_start"], days, now)
+        return text, inline([(self.lang("d%d" % d), "log:%d" % d) for d in LOG_DAYS])
+
+    def cmd_log(self, uid, _arg, now):
+        text, keys = self.log_message(LOG_DAYS[0], now)
+        self.say(uid, text, reply_markup=keys)
 
     def set_mute(self, uid, hours, now):
         self.st["users"][uid]["mute"] = now + hours * 3600 if hours else 0
@@ -668,6 +793,8 @@ class Bot:
         name, _, arg = (q.get("data") or "").partition(":")
         if name == "status":
             self.edit(q, self.status_text(now), self.refresh_key())
+        elif name == "log" and arg in [str(d) for d in LOG_DAYS]:
+            self.edit(q, *self.log_message(int(arg), now))
         elif name == "mute" and arg in [str(h) for h in (0,) + MUTE_HOURS]:
             self.edit(q, self.set_mute(uid, int(arg), now))
         elif name == "cancel":
@@ -704,6 +831,11 @@ class Bot:
         if snap is None:
             return
         self.st["mon"], events = evaluate(self.st["mon"], snap, self.st.get("limit", PING_LIMIT), now)
+        try:
+            self.journal.add(events, now)
+        except OSError as e:
+            log("journal: %s" % type(e).__name__)  # alerts matter more than the journal
+        events = [e for e in events if e[0] != "quiet"]
         if events:
             text = "\n".join(self.lang.event(e, self.st["mon"]["nodes"]) for e in events)
             log("alerts: " + ", ".join("%s %s %s" % e[:3] for e in events))
@@ -730,6 +862,7 @@ class Bot:
     def run(self):
         next_check = 0
         self.greet_old_users()
+        self.journal.trim(int(time.time()))
         while True:
             try:
                 if not self.name:
@@ -746,11 +879,16 @@ class Bot:
             self.flush()
 
 
+def visible(text):
+    """Length as Telegram counts it: without the HTML tags"""
+    return len(re.sub(r"<[^>]+>", "", text))
+
+
 def split_text(text):
     """Cut at line ends so that every part fits in one message."""
     parts, cur = [], ""
     for line in text.split("\n"):
-        if cur and len(cur) + len(line) + 1 > MAX_TEXT:
+        if cur and visible(cur) + visible(line) + 1 > MAX_TEXT:
             parts.append(cur)
             cur = line
         else:
