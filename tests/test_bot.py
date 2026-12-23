@@ -417,8 +417,9 @@ class Texts(unittest.TestCase):
         self.assertIn("Замок 1 ✅ · Замок 2 ❌", router)
         self.assertIn("Обновления: ❌ выключены", router)
         self.assertIn("Выход: 5.5.5.5 GE (нода n1)", router)
-        self.assertIn("Пинг: 138 мс (сервер → роутер 40 + через ноду 98)", router)
-        self.assertIn("Пинг: 90 мс", node)
+        self.assertIn("Пинг до роутера: 40 мс\nПинг через ноду: 138 мс (VPS → роутер → нода → интернет)\n", router)
+        self.assertIn("Пинг до роутера: 90 мс", node)
+        self.assertNotIn("через ноду", node)
         self.assertIn("Обновления: ✅ включены", node)
         self.assertNotIn("Замок", node)
 

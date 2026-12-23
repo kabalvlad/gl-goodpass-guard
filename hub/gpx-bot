@@ -61,7 +61,7 @@ TEXTS = {
         "stale": "Сервер давно не опрашивал роутеры: данные устарели",
         "fixed": "исправлено ({t})", "moved": "{w} <b>{r}</b>: теперь выходит через ноду {b} (было {a})",
         "status": "Состояние роутеров", "age": "опрос {n} мин назад", "off": "не в сети",
-        "nodata": "нет свежих данных", "exitw": "Выход", "pingw": "Пинг", "none": "Роутеров пока нет.",
+        "nodata": "нет свежих данных", "exitw": "Выход", "pingw": "Пинг до роутера", "none": "Роутеров пока нет.",
         "hello": "Готово, доступ открыт. Сюда будут приходить оповещения о роутерах и нодах.",
         "help": "📊 Состояние — все роутеры и ноды сейчас\n📜 Журнал — кто, когда и на сколько отваливался\n🔕 Тишина — на время выключить оповещения",
         "help_admin": "\n➕ Пригласить — одноразовая ссылка для нового человека\n👥 Люди — кто подключён, убрать доступ\n📶 Порог пинга — с какого значения предупреждать",
@@ -79,7 +79,7 @@ TEXTS = {
         "cancel": "Отменено.", "kb": "Кнопки внизу обновлены.",
         "lockn": "Замок {n}", "upd": "Обновления", "upd_on": "включены", "upd_off": "выключены",
         "updates": "{w} <b>{r}</b>: обновления прошивки включены",
-        "usedby": "Через неё выходят: {a}", "path": "{a} мс (сервер → роутер {b} + через ноду {c})",
+        "usedby": "Через неё выходят: {a}", "pathw": "Пинг через ноду", "path": "VPS → роутер → нода → интернет",
         "b_log": "📜 Журнал", "c_log": "Журнал событий", "log": "Журнал",
         "d1": "Сутки", "d7": "7 дней", "d30": "30 дней",
         "log_empty": "За это время ничего не случилось.", "log_since": "Журнал ведётся с {a}.", "log_down": "Не в сети, всего:",
@@ -103,7 +103,7 @@ TEXTS = {
         "stale": "The server has not polled the routers for a while: data is out of date",
         "fixed": "fixed ({t})", "moved": "{w} <b>{r}</b>: now goes out through node {b} (was {a})",
         "status": "Router status", "age": "polled {n} min ago", "off": "offline",
-        "nodata": "no fresh data", "exitw": "Exit", "pingw": "Ping", "none": "No routers yet.",
+        "nodata": "no fresh data", "exitw": "Exit", "pingw": "Ping to the router", "none": "No routers yet.",
         "hello": "Done, you have access. Router and node alerts will arrive here.",
         "help": "📊 Status — all routers and nodes now\n📜 Journal — what went down, when and for how long\n🔕 Silence — switch alerts off for a while",
         "help_admin": "\n➕ Invite — one-time link for a new person\n👥 People — who has access, remove access\n📶 Ping limit — when to warn",
@@ -121,7 +121,7 @@ TEXTS = {
         "cancel": "Cancelled.", "kb": "The buttons below were updated.",
         "lockn": "Lock {n}", "upd": "Updates", "upd_on": "on", "upd_off": "off",
         "updates": "{w} <b>{r}</b>: firmware updates are on",
-        "usedby": "Clients going through it: {a}", "path": "{a} ms (server → router {b} + through the node {c})",
+        "usedby": "Clients going through it: {a}", "pathw": "Ping through the node", "path": "VPS → router → node → internet",
         "b_log": "📜 Journal", "c_log": "Event journal", "log": "Journal",
         "d1": "24 hours", "d7": "7 days", "d30": "30 days",
         "log_empty": "Nothing happened in this period.", "log_since": "The journal starts at {a}.", "log_down": "Offline, total:",
@@ -145,7 +145,7 @@ TEXTS = {
         "stale": "服务器很久没有查询路由器：数据已过期",
         "fixed": "已恢复（{t}）", "moved": "{w} <b>{r}</b>：现在经节点 {b} 上网（之前 {a}）",
         "status": "路由器状态", "age": "{n} 分钟前查询", "off": "离线",
-        "nodata": "没有最新数据", "exitw": "出口", "pingw": "延迟", "none": "还没有路由器。",
+        "nodata": "没有最新数据", "exitw": "出口", "pingw": "到路由器的延迟", "none": "还没有路由器。",
         "hello": "完成，您已获得访问权限。路由器和节点的提醒会发送到这里。",
         "help": "📊 状态 — 所有路由器和节点的当前状态\n📜 日志 — 什么设备何时离线、持续多久\n🔕 静音 — 暂时关闭提醒",
         "help_admin": "\n➕ 邀请 — 给新用户的一次性链接\n👥 用户 — 谁有权限，移除权限\n📶 延迟上限 — 何时提醒",
@@ -163,7 +163,7 @@ TEXTS = {
         "cancel": "已取消。", "kb": "下方按钮已更新。",
         "lockn": "锁 {n}", "upd": "更新", "upd_on": "已开启", "upd_off": "已关闭",
         "updates": "{w} <b>{r}</b>：固件更新已开启",
-        "usedby": "经此节点上网：{a}", "path": "{a} 毫秒（服务器 → 路由器 {b} + 经节点 {c}）",
+        "usedby": "经此节点上网：{a}", "pathw": "经节点的延迟", "path": "VPS → 路由器 → 节点 → 互联网",
         "b_log": "📜 日志", "c_log": "事件日志", "log": "日志",
         "d1": "24 小时", "d7": "7 天", "d30": "30 天",
         "log_empty": "这段时间没有发生任何事件。", "log_since": "日志开始于 {a}。", "log_down": "离线总计：",
@@ -187,7 +187,7 @@ TEXTS = {
         "stale": "El servidor lleva tiempo sin consultar los routers: datos antiguos",
         "fixed": "resuelto ({t})", "moved": "{w} <b>{r}</b>: ahora sale por el nodo {b} (antes {a})",
         "status": "Estado de los routers", "age": "consultado hace {n} min", "off": "sin conexión",
-        "nodata": "sin datos recientes", "exitw": "Salida", "pingw": "Ping", "none": "Aún no hay routers.",
+        "nodata": "sin datos recientes", "exitw": "Salida", "pingw": "Ping al router", "none": "Aún no hay routers.",
         "hello": "Listo, ya tiene acceso. Aquí llegarán los avisos de routers y nodos.",
         "help": "📊 Estado — todos los routers y nodos ahora\n📜 Registro — qué falló, cuándo y por cuánto tiempo\n🔕 Silencio — desactivar los avisos un tiempo",
         "help_admin": "\n➕ Invitar — enlace de un solo uso para otra persona\n👥 Personas — quién tiene acceso, quitar acceso\n📶 Límite de ping — cuándo avisar",
@@ -205,7 +205,7 @@ TEXTS = {
         "cancel": "Cancelado.", "kb": "Los botones de abajo se han actualizado.",
         "lockn": "Candado {n}", "upd": "Actualizaciones", "upd_on": "activadas", "upd_off": "desactivadas",
         "updates": "{w} <b>{r}</b>: las actualizaciones de firmware están activadas",
-        "usedby": "Salen por él: {a}", "path": "{a} ms (servidor → router {b} + por el nodo {c})",
+        "usedby": "Salen por él: {a}", "pathw": "Ping por el nodo", "path": "VPS → router → nodo → internet",
         "b_log": "📜 Registro", "c_log": "Registro de eventos", "log": "Registro",
         "d1": "24 horas", "d7": "7 días", "d30": "30 días",
         "log_empty": "No pasó nada en este periodo.", "log_since": "El registro empieza el {a}.", "log_down": "Sin conexión, total:",
@@ -523,11 +523,10 @@ class Lang:
         # gpx reports the BLOCK: noupdate=on means updates are off
         updates = {"on": "❌ " + self("upd_off"), "off": "✅ " + self("upd_on")}
         lines.append("%s: %s" % (self("upd"), updates.get(st.get("noupdate"), "❔")))
-        total = ping_total(st)
-        if total is not None:
-            split = st.get("tping", "-").isdigit()
-            lines.append("%s: %s" % (self("pingw"), self("path", a=total, b=st["ping"], c=st["tping"]) if split
-                                     else "%d %s" % (total, self("ms"))))
+        if st.get("ping", "-").isdigit():
+            lines.append("%s: %s %s" % (self("pingw"), st["ping"], self("ms")))
+            if st.get("tping", "-").isdigit():
+                lines.append("%s: %d %s (%s)" % (self("pathw"), ping_total(st), self("ms"), self("path")))
         node = by_ip.get(ip_of(st.get("exit")))
         via = " (%s %s)" % (self("node"), html.escape(node)) if node and node != name else ""
         lines.append("%s: %s%s" % (self("exitw"), html.escape(st.get("exit", "-").replace("/", " ")), via))
