@@ -440,3 +440,41 @@ test_hub_cron_has_reap_as_root() {
 	hub cron >/dev/null
 	grep -q '^\* \* \* \* \* root .* reap' "$HUB_CRON" || fail "no reap line: $(cat "$HUB_CRON")"
 }
+
+# ---- Telegram bot ----
+BOT_TOK=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+bot_api_says() { cat >"$MOCK_OUT/$(mock_key curl -s -m 15 -K -)"; }
+
+test_hub_bot_setup_keeps_the_token_private() {
+	mkdir -p "$HUB_DIR"
+	echo '{"ok":true,"result":{"id":1,"is_bot":true,"username":"mybot"}}' | bot_api_says
+	out=$(echo "$BOT_TOK" | hub bot setup 2>&1) || fail "setup failed: $out"
+	assert_eq "$(cat "$HUB_DIR/bot.token")" "$BOT_TOK"
+	assert_eq "$(stat -c %a "$HUB_DIR/bot.token")" 600
+	assert_not_contains "$out" "$BOT_TOK" "token printed"
+	grep -q "$BOT_TOK" "$MOCK_LOG" && fail "token in a command line"
+	code=$(printf '%s\n' "$out" | sed -n 's|^https://t.me/mybot?start=||p')
+	assert_eq "${#code}" 48
+	assert_eq "$(cut -d' ' -f1 "$HUB_DIR/bot.owner")" "$(printf '%s' "$code" | sha256sum | cut -d' ' -f1)"
+	cmp -s "$REPO/hub/gpx-bot" "$HUB_BOT_BIN" || fail "bot not installed"
+	grep -q "systemctl restart gpx-bot" "$MOCK_LOG" || fail "service not started"
+}
+
+test_hub_bot_bad_token_changes_nothing() {
+	mkdir -p "$HUB_DIR"
+	echo '{"ok":false,"error_code":401}' | bot_api_says
+	echo "$BOT_TOK" | hub bot setup >/dev/null 2>&1 && fail "refused token accepted"
+	echo "hello" | hub bot setup >/dev/null 2>&1 && fail "malformed token accepted"
+	[ ! -e "$HUB_DIR/bot.token" ] || fail "token kept"
+	[ ! -e "$HUB_BOT_UNIT" ] || fail "service installed"
+}
+
+test_hub_bot_off_removes_it() {
+	mkdir -p "$HUB_DIR"
+	echo '{"ok":true,"result":{"username":"mybot"}}' | bot_api_says
+	echo "$BOT_TOK" | hub bot setup >/dev/null 2>&1
+	hub bot off >/dev/null
+	for f in "$HUB_DIR/bot.token" "$HUB_DIR/bot.owner" "$HUB_BOT_UNIT" "$HUB_BOT_BIN"; do
+		[ ! -e "$f" ] || fail "$f left"
+	done
+}

@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Tests of hub/gpx-bot. No network: python3 tests/test_bot.py"""
+import importlib.util
+import os
+import string
+import sys
+import tempfile
+import unittest
+from importlib.machinery import SourceFileLoader
+
+sys.dont_write_bytecode = True
+PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub", "gpx-bot")
+spec = importlib.util.spec_from_loader("gpxbot", SourceFileLoader("gpxbot", PATH))
+bot = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bot)
+bot.log = lambda text: None
+
+NODE = "model=mt3000 role=primary protect=node gp=up lock1=off lock2=off ping=90 exit=5.5.5.5/GE wan=5.5.5.5/GE"
+CLIENT = "model=mt3000 role=secondary protect=on gp=up lock1=on lock2=on ping=40 exit=5.5.5.5/GE wan=9.9.9.9/BY"
+
+
+def snap(ts, client=CLIENT, client_on=True, node_on=True, node=NODE):
+    lines = [x for x in ("n1\t%d\t1\t%s" % (ts, node) if node else "", "c1\t%d\t1\t%s" % (ts, client) if client else "") if x]
+    return {"online": {"n1": node_on, "c1": client_on}, "status": bot.parse_status("\n".join(lines))}
+
+
+class Alerts(unittest.TestCase):
+    def setUp(self):
+        self.now = 1000000
+        self.mon, events = bot.evaluate({}, snap(self.now), 200, self.now)
+        self.assertEqual(events, [])
+
+    def look(self, after, **kw):
+        """One look `after` seconds later, with a status polled just now"""
+        self.now += after
+        ts = kw.pop("ts", self.now)
+        self.mon, events = bot.evaluate(self.mon, snap(ts, **kw), 200, self.now)
+        return [e[:3] for e in events]
+
+    def test_all_fine_is_silent(self):
+        for _ in range(5):
+            self.assertEqual(self.look(300), [])
+
+    def test_offline_only_after_three_minutes_and_once(self):
+        self.assertEqual(self.look(60, client_on=False), [])
+        self.assertEqual(self.look(120, client_on=False), [])
+        self.assertEqual(self.look(60, client_on=False), [("bad", "c1", "offline")])
+        self.assertEqual(self.look(60, client_on=False), [])
+        self.assertEqual(self.look(60), [("fixed", "c1", "offline")])
+
+    def test_short_reboot_is_silent(self):
+        self.look(60, client_on=False)
+        self.look(60, client_on=False)
+        self.assertEqual(self.look(60), [])
+
+    def test_node_offline_is_reported(self):
+        self.look(60, node_on=False)
+        self.assertEqual(self.look(200, node_on=False), [("bad", "n1", "offline")])
+
+    def test_leak_at_once(self):
+        self.assertEqual(self.look(300, client=CLIENT.replace("exit=5.5.5.5/GE", "exit=9.9.9.9/BY")), [("bad", "c1", "leak")])
+
+    def test_foreign_exit_needs_two_polls(self):
+        bad = CLIENT.replace("exit=5.5.5.5/GE", "exit=7.7.7.7/DE")
+        self.assertEqual(self.look(300, client=bad), [])
+        self.assertEqual(self.look(60, client=bad, ts=self.now), [], "same poll must not count twice")
+        self.assertEqual(self.look(240, client=bad), [("bad", "c1", "exit")])
+        self.assertEqual(self.look(300), [("fixed", "c1", "exit")])
+
+    def test_exit_of_an_offline_node_is_still_known(self):
+        self.look(300, node=None, node_on=False)
+        self.assertNotIn(("bad", "c1", "exit"), self.look(300, node=None, node_on=False))
+
+    def test_locks_at_once_goodpass_and_ping_after_two(self):
+        self.assertEqual(self.look(300, client=CLIENT.replace("lock1=on", "lock1=off")), [("bad", "c1", "lock1")])
+        slow = CLIENT.replace("ping=40", "ping=450")
+        self.assertEqual(self.look(300, client=slow), [("fixed", "c1", "lock1")])
+        self.assertEqual(self.look(300, client=slow), [("bad", "c1", "ping")])
+        down = CLIENT.replace("gp=up", "gp=down").replace("exit=5.5.5.5/GE", "exit=-")
+        self.look(300, client=down)
+        self.assertEqual(self.look(300, client=down), [("bad", "c1", "nogp")])
+
+    def test_node_open_locks_are_normal(self):
+        self.assertEqual(bot.router_problems(bot.parse_status("n1\t1\t1\t" + NODE)["n1"], {"n1": "5.5.5.5"}, 200), {})
+
+    def test_stale_data_neither_breaks_nor_fixes(self):
+        self.look(300, client=CLIENT.replace("lock1=on", "lock1=off"))
+        old = self.now
+        self.now += 2000
+        self.mon, events = bot.evaluate(self.mon, snap(old), 200, self.now)
+        self.assertEqual([e[:3] for e in events], [("bad", "", "stale")])
+        self.assertIn("c1|lock1", self.mon["items"])
+
+    def test_moved_to_another_node(self):
+        two = snap(self.now + 300, client=CLIENT.replace("5.5.5.5", "6.6.6.6"))
+        two["online"]["n2"] = True
+        two["status"].update(bot.parse_status("n2\t%d\t1\t%s" % (self.now + 300, NODE.replace("5.5.5.5", "6.6.6.6"))))
+        _, events = bot.evaluate(self.mon, two, 200, self.now + 300)
+        self.assertEqual(events, [("moved", "c1", "", "n1", "n2")])
+
+    def test_removed_router_is_forgotten(self):
+        self.look(300, client=CLIENT.replace("lock1=on", "lock1=off"))
+        s = snap(self.now + 300)
+        del s["online"]["c1"]
+        mon, events = bot.evaluate(self.mon, s, 200, self.now + 300)
+        self.assertEqual(events, [])
+        self.assertEqual(mon["items"], {})
+
+
+class FakeApi:
+    def __init__(self):
+        self.sent, self.fail = [], None
+
+    def __call__(self, method, timeout=20, **params):
+        if self.fail:
+            raise bot.ApiError(self.fail)
+        self.sent.append((method, params))
+        return {}
+
+
+class People(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.api, self.now = FakeApi(), 1000
+        self.file = os.path.join(self.dir.name, "state.json")
+        self.b = self.make()
+        bot.snapshot = lambda: snap(self.now)
+
+    def make(self):
+        b = bot.Bot(self.api, bot.Lang("ru"), self.file, bot.digest("owner-code") + " 5000")
+        b.name = "mybot"
+        return b
+
+    def send(self, uid, text, chat="private"):
+        self.api.sent = []
+        self.b.on_message({"from": {"id": uid, "first_name": "U<%d>" % uid}, "chat": {"id": uid, "type": chat}, "text": text}, self.now)
+        self.b.flush()
+        return [(p["chat_id"], p["text"]) for m, p in self.api.sent if m == "sendMessage"]
+
+    def invite(self):
+        return self.send(1, "/invite")[0][1].split("start=")[1]
+
+    def test_strangers_get_nothing(self):
+        for text in ("/start", "/start guess", "/status", "/invite", "hello", ""):
+            self.assertEqual(self.send(7, text), [])
+        self.assertEqual(self.api.sent, [])
+
+    def test_owner_link_once_and_not_after_expiry(self):
+        self.now = 6000
+        self.assertEqual(self.send(1, "/start owner-code"), [])
+        self.now = 1000
+        self.assertTrue(self.send(1, "/start owner-code"))
+        self.assertEqual(self.send(2, "/start owner-code"), [])
+        self.b = self.make()
+        self.assertEqual(self.send(2, "/start owner-code"), [], "used link must stay used after a restart")
+        self.assertEqual(self.b.admins(), ["1"])
+
+    def test_invited_person_is_not_an_owner(self):
+        self.send(1, "/start owner-code")
+        code = self.invite()
+        self.assertTrue(any("U&lt;2&gt;" in t for c, t in self.send(2, "/start " + code) if c == 1))
+        self.assertEqual(self.send(3, "/start " + code), [])
+        self.assertNotIn("start=", self.send(2, "/invite")[0][1])
+        self.assertIn("c1", self.send(2, "/status")[0][1])
+
+    def test_invite_expires(self):
+        self.send(1, "/start owner-code")
+        code = self.invite()
+        self.now += bot.INVITE_TTL + 1
+        self.assertEqual(self.send(2, "/start " + code), [])
+
+    def test_groups_are_ignored(self):
+        self.send(1, "/start owner-code")
+        self.assertEqual(self.send(1, "/status", chat="group"), [])
+
+    def test_only_owner_removes_people(self):
+        self.send(1, "/start owner-code")
+        self.send(2, "/start " + self.invite())
+        self.b.on_button({"id": "x", "from": {"id": 2}, "data": "del:1"})
+        self.assertIn("1", self.b.st["users"])
+        self.b.on_button({"id": "x", "from": {"id": 1}, "data": "del:2"})
+        self.b.flush()
+        self.assertEqual(self.send(2, "/status"), [])
+
+    def test_alert_goes_to_everybody_except_muted_and_survives_no_network(self):
+        self.send(1, "/start owner-code")
+        self.send(2, "/start " + self.invite())
+        self.send(2, "/mute 5")
+        self.b.check(self.now)
+        self.now += 300
+        bot.snapshot = lambda: snap(self.now, client=CLIENT.replace("lock2=on", "lock2=off"))
+        self.b.check(self.now)
+        self.api.sent, self.api.fail = [], "URLError"
+        self.b.flush()
+        self.api.fail = None
+        self.b = self.make()
+        self.b.flush()
+        self.assertEqual([p["chat_id"] for _, p in self.api.sent], [1])
+        self.assertIn("замок 2", self.api.sent[0][1]["text"])
+
+    def test_state_file_is_private(self):
+        self.send(1, "/start owner-code")
+        self.assertEqual(os.stat(self.file).st_mode & 0o777, 0o600)
+
+    def test_last_owner_cannot_leave(self):
+        self.send(1, "/start owner-code")
+        self.send(1, "/leave")
+        self.assertEqual(self.b.admins(), ["1"])
+
+
+class Texts(unittest.TestCase):
+    def test_same_keys_and_fields_in_all_languages(self):
+        def fields(s):
+            return sorted({f for _, f, _, _ in string.Formatter().parse(s) if f})
+        for code, texts in bot.TEXTS.items():
+            self.assertEqual({k: fields(v) for k, v in texts.items()}, {k: fields(v) for k, v in bot.TEXTS["ru"].items()}, code)
+
+    def test_every_event_renders(self):
+        for code in bot.TEXTS:
+            lang = bot.Lang(code)
+            for kind in ("offline", "nogp", "lock1", "lock2", "leak", "exit", "noexit", "ping", "noanswer", "stale"):
+                self.assertTrue(lang.event(("bad", "c1", kind, "300", 200), {}))
+                self.assertTrue(lang.event(("fixed", "c1", kind, "300", 4000), {}))
+            self.assertTrue(lang.event(("moved", "c1", "", "n1", "n2"), {}))
+
+    def test_error_text_has_no_token(self):
+        with self.assertRaises(bot.ApiError) as e:
+            api = bot.Api("SECRET")
+            api._base = "http://127.0.0.1:1/botSECRET/"
+            api("getMe", timeout=2)
+        self.assertNotIn("SECRET", str(e.exception))
+
+    def test_long_text_is_split(self):
+        parts = bot.split_text("\n".join(["x" * 100] * 100))
+        self.assertTrue(all(len(p) <= bot.MAX_TEXT for p in parts))
+        self.assertEqual("\n".join(parts).count("x"), 10000)
+
+
+if __name__ == "__main__":
+    unittest.main()

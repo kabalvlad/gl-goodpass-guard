@@ -475,6 +475,7 @@ M_hub_txt_1='gpx-hub — meeting server for SSH to gpx routers
   gpx-hub reboot-routers [NAME|all] [-y]   reboot routers
   gpx-hub trust KEY | -        add a device public key to the list (- = stdin)
   gpx-hub keys                 show all keys of the list
+  gpx-hub bot setup|link|status|off   Telegram bot: set up, owner link, state, switch off
   gpx-hub sshconfig            blocks for ~/.ssh/config of another PC (ssh gpx-NAME)
   gpx-hub sshconfig local      ~/.ssh/config of this server: ssh NAME
   gpx-hub version | help
@@ -616,3 +617,12 @@ M_pv_line='  Versions: this PC gpx %s%s'
 M_pv_hub='%s gpx-hub %s'
 M_st_head_both='GP  L1  L2  UPD  VERSION EXIT'
 M_ln_add_off='tunnels are switched off (gpx link off) — first gpx link on'
+M_bot_item='  b) Telegram bot: alerts'
+M_bot_ask='Bot token from @BotFather: '
+M_bot_badtok='bad token: Telegram did not accept it'
+M_bot_nopy='python3 is needed (sudo apt install python3)'
+M_bot_off='Telegram bot is not set up: gpx-hub bot setup'
+M_bot_on='Telegram bot is running'
+M_bot_fail='Telegram bot did not start: journalctl -u gpx-bot -n 20'
+M_bot_link='Owner link (once, 24 hours). Open it yourself, do not share it:\n%s'
+M_bot_more='New owner link: gpx-hub bot link. Switch off: gpx-hub bot off'

@@ -475,6 +475,7 @@ M_hub_txt_1='gpx-hub — servidor intermedio para SSH a routers gpx
   gpx-hub reboot-routers [NOMBRE|all] [-y]   reiniciar routers
   gpx-hub trust CLAVE | -      añadir la clave pública de un dispositivo a la lista (- = stdin)
   gpx-hub keys                 mostrar todas las claves de la lista
+  gpx-hub bot setup|link|status|off   bot de Telegram: configurar, enlace del propietario, estado, desactivar
   gpx-hub sshconfig            bloques para ~/.ssh/config de otro PC (ssh gpx-NOMBRE)
   gpx-hub sshconfig local      ~/.ssh/config de este servidor: ssh NOMBRE
   gpx-hub version | help
@@ -616,3 +617,12 @@ M_pv_line='  Versiones: este PC gpx %s%s'
 M_pv_hub='%s gpx-hub %s'
 M_st_head_both='GP  C1  C2  ACT  VERSIÓN SALIDA'
 M_ln_add_off='los túneles están desactivados (gpx link off) — primero gpx link on'
+M_bot_item='  b) Bot de Telegram: avisos'
+M_bot_ask='Token del bot de @BotFather: '
+M_bot_badtok='token no válido: Telegram no lo aceptó'
+M_bot_nopy='hace falta python3 (sudo apt install python3)'
+M_bot_off='El bot de Telegram no está configurado: gpx-hub bot setup'
+M_bot_on='El bot de Telegram funciona'
+M_bot_fail='El bot de Telegram no arrancó: journalctl -u gpx-bot -n 20'
+M_bot_link='Enlace del propietario (una vez, 24 horas). Ábralo usted, no lo comparta:\n%s'
+M_bot_more='Nuevo enlace del propietario: gpx-hub bot link. Desactivar: gpx-hub bot off'

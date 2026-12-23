@@ -134,6 +134,19 @@ GP — GoodPass tunnel, L1/L2 — locks, UPD — updates blocked, PING — from 
 
 ---
 
+### Telegram bot: alerts
+
+The bot runs on the server (`gpx-hub`) and writes to invited people when:
+
+- a router or node is unreachable for more than 3 minutes, and when it is back;
+- a client goes online with an IP that is not one of the nodes, or with its own real IP (leak);
+- GoodPass is down, lock 1 or 2 is open, ping is high, a router does not answer;
+- a client moved to another node.
+
+Setup: create a bot in @BotFather, then run `sudo gpx-hub bot setup` on the server and paste the token. You get a one-time owner link. The owner invites others with `/invite` (one person per link, 24 hours). Strangers get no answer. Commands: `/status`, `/mute 8`, `/leave`, for the owner `/invite`, `/users`, `/ping 200`.
+
+The bot is a separate service, `gpx-bot`, without root rights: it only reads the status and never logs in to routers. The token is in `/etc/gpx-hub/bot.token` (root only). Needs python3 and systemd 247+. Data is refreshed every 5 minutes, tunnels are checked every minute. If the server itself is down, there are no alerts.
+
 ## Commands without the menu
 
 ```text

@@ -477,6 +477,7 @@ M_hub_txt_1='gpx-hub — сервер-посредник для SSH к роут�
   gpx-hub reboot-routers [ИМЯ|all] [-y]   перезагрузить роутеры
   gpx-hub trust КЛЮЧ | -       добавить открытый ключ устройства в список (- = из stdin)
   gpx-hub keys                 показать все ключи из списка
+  gpx-hub bot setup|link|status|off   Telegram-бот: настроить, ссылка владельца, состояние, выключить
   gpx-hub sshconfig            блоки для ~/.ssh/config другого ПК (ssh gpx-ИМЯ)
   gpx-hub sshconfig local      ~/.ssh/config этого сервера: ssh ИМЯ
   gpx-hub version | help
@@ -618,3 +619,12 @@ M_pv_line='  Версии: этот ПК gpx %s%s'
 M_pv_hub='%s gpx-hub %s'
 M_st_head_both='GP  З1  З2  ОБН  ВЕРСИЯ  ВЫХОД'
 M_ln_add_off='туннели выключены (gpx link off) — сначала gpx link on'
+M_bot_item='  b) Telegram-бот: оповещения'
+M_bot_ask='Токен бота от @BotFather: '
+M_bot_badtok='токен не подходит: Telegram его не принял'
+M_bot_nopy='нужен python3 (sudo apt install python3)'
+M_bot_off='Telegram-бот не настроен: gpx-hub bot setup'
+M_bot_on='Telegram-бот работает'
+M_bot_fail='Telegram-бот не запустился: journalctl -u gpx-bot -n 20'
+M_bot_link='Ссылка владельца (один раз, 24 часа). Откройте её сами и никому не давайте:\n%s'
+M_bot_more='Новая ссылка владельца: gpx-hub bot link. Выключить: gpx-hub bot off'

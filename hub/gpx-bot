@@ -1,0 +1,622 @@
+#!/usr/bin/env python3
+"""gpx-bot: Telegram alerts for gpx-hub (python3 standard library only).
+
+Runs on the meeting server as an unprivileged systemd service (see "gpx-hub bot setup").
+Reads what gpx-hub already knows (router list, live tunnels, status file) and never logs in
+to a router. Only invited people get answers: strangers are ignored without a word.
+"""
+import hashlib
+import html
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+HUB_BIN = os.environ.get("GPX_HUB_BIN", "/usr/local/bin/gpx-hub")
+HUB_CONF = os.environ.get("GPX_HUB_CONF", "/etc/gpx-hub/hub.conf")
+HUB_STATE = os.environ.get("GPX_HUB_STATE", "/var/lib/gpx-hub/status")
+CRED_DIR = os.environ.get("CREDENTIALS_DIRECTORY", "/etc/gpx-hub")
+STATE_DIR = os.environ.get("STATE_DIRECTORY", "/var/lib/gpx-bot")
+
+CHECK_EVERY = 60      # s between two looks at the routers
+LONG_POLL = 25        # s one getUpdates request waits for a message
+OFFLINE_AFTER = 180   # s without a tunnel before "offline" (a reboot takes about 2 min)
+STATUS_FRESH = 900    # s: older status lines say nothing about now
+INVITE_TTL = 86400    # s an invite link works
+PING_LIMIT = 200      # ms, default; /ping changes it
+MAX_TEXT = 3900       # Telegram allows 4096 characters
+OUTBOX_MAX = 200
+# How many router polls (one every 5 min) must agree before the alert goes out.
+POLLS_NEEDED = {"leak": 1, "lock1": 1, "lock2": 1}
+POLLS_DEFAULT = 2
+
+TEXTS = {
+    "ru": {
+        "node": "нода", "router": "роутер", "ms": "мс", "min": "мин", "h": "ч",
+        "offline": "{w} <b>{r}</b> недоступен: туннеля до сервера нет",
+        "nogp": "{w} <b>{r}</b>: GoodPass не работает",
+        "lock1": "{w} <b>{r}</b>: замок 1 открыт",
+        "lock2": "{w} <b>{r}</b>: замок 2 выключен",
+        "leak": "{w} <b>{r}</b>: УТЕЧКА — выход в интернет со своим IP {a}, а не с IP ноды",
+        "exit": "{w} <b>{r}</b>: выходной IP {a} не совпадает ни с одной нодой",
+        "noexit": "{w} <b>{r}</b>: через туннель нет выхода в интернет",
+        "ping": "{w} <b>{r}</b>: высокий пинг, {a} мс (порог {b})",
+        "noanswer": "{w} <b>{r}</b>: туннель есть, но роутер не отвечает на опрос",
+        "stale": "Сервер давно не опрашивал роутеры: данные устарели",
+        "fixed": "исправлено ({t})", "moved": "{w} <b>{r}</b>: теперь выходит через ноду {b} (было {a})",
+        "status": "Состояние роутеров", "age": "опрос {n} мин назад", "off": "не в сети",
+        "nodata": "нет свежих данных", "exitw": "выход", "locks": "замки", "none": "Роутеров пока нет.",
+        "hello": "Готово, доступ открыт. Сюда будут приходить оповещения о роутерах и нодах.",
+        "help": "/status — состояние роутеров\n/mute 8 — без оповещений 8 часов (0 — включить)\n/leave — отключиться от бота",
+        "help_admin": "\n\nДля владельца:\n/invite — одноразовая ссылка для нового человека\n/users — кто подключён, убрать доступ\n/ping 200 — порог высокого пинга, мс",
+        "invite": "Ссылка на одного человека, работает 24 часа и один раз. Перешлите её лично:\n{a}",
+        "users": "Доступ есть у:", "owner": "владелец", "del": "Убрать: {a}", "deleted": "Доступ убран: {a}",
+        "joined": "Подключился новый человек: {a}", "muted": "Оповещения выключены на {n} ч.", "unmuted": "Оповещения включены.",
+        "bye": "Вы отключены. Чтобы вернуться, нужна новая ссылка.", "last": "Вы единственный владелец: отключиться нельзя.",
+        "pingset": "Порог пинга: {n} мс", "c_status": "Состояние роутеров", "c_mute": "Тишина на N часов",
+        "c_help": "Справка", "c_invite": "Пригласить человека", "c_users": "Кто подключён", "c_ping": "Порог пинга",
+    },
+    "en": {
+        "node": "node", "router": "router", "ms": "ms", "min": "min", "h": "h",
+        "offline": "{w} <b>{r}</b> is unreachable: no tunnel to the server",
+        "nogp": "{w} <b>{r}</b>: GoodPass is down",
+        "lock1": "{w} <b>{r}</b>: lock 1 is open",
+        "lock2": "{w} <b>{r}</b>: lock 2 is off",
+        "leak": "{w} <b>{r}</b>: LEAK — goes online with its own IP {a}, not the IP of a node",
+        "exit": "{w} <b>{r}</b>: exit IP {a} does not belong to any node",
+        "noexit": "{w} <b>{r}</b>: no internet through the tunnel",
+        "ping": "{w} <b>{r}</b>: high ping, {a} ms (limit {b})",
+        "noanswer": "{w} <b>{r}</b>: the tunnel is up but the router does not answer the poll",
+        "stale": "The server has not polled the routers for a while: data is out of date",
+        "fixed": "fixed ({t})", "moved": "{w} <b>{r}</b>: now goes out through node {b} (was {a})",
+        "status": "Router status", "age": "polled {n} min ago", "off": "offline",
+        "nodata": "no fresh data", "exitw": "exit", "locks": "locks", "none": "No routers yet.",
+        "hello": "Done, you have access. Router and node alerts will arrive here.",
+        "help": "/status — router status\n/mute 8 — no alerts for 8 hours (0 — back on)\n/leave — disconnect from the bot",
+        "help_admin": "\n\nFor the owner:\n/invite — one-time link for a new person\n/users — who has access, remove access\n/ping 200 — high ping limit, ms",
+        "invite": "Link for one person, works for 24 hours and only once. Send it privately:\n{a}",
+        "users": "People with access:", "owner": "owner", "del": "Remove: {a}", "deleted": "Access removed: {a}",
+        "joined": "New person connected: {a}", "muted": "Alerts are off for {n} h.", "unmuted": "Alerts are on.",
+        "bye": "You are disconnected. You need a new link to come back.", "last": "You are the only owner: cannot leave.",
+        "pingset": "Ping limit: {n} ms", "c_status": "Router status", "c_mute": "Silence for N hours",
+        "c_help": "Help", "c_invite": "Invite a person", "c_users": "Who has access", "c_ping": "Ping limit",
+    },
+    "zh": {
+        "node": "节点", "router": "路由器", "ms": "毫秒", "min": "分钟", "h": "小时",
+        "offline": "{w} <b>{r}</b> 无法访问：到服务器的隧道已断开",
+        "nogp": "{w} <b>{r}</b>：GoodPass 未工作",
+        "lock1": "{w} <b>{r}</b>：锁 1 已打开",
+        "lock2": "{w} <b>{r}</b>：锁 2 已关闭",
+        "leak": "{w} <b>{r}</b>：泄漏 — 使用自身 IP {a} 上网，而不是节点 IP",
+        "exit": "{w} <b>{r}</b>：出口 IP {a} 不属于任何节点",
+        "noexit": "{w} <b>{r}</b>：隧道无法上网",
+        "ping": "{w} <b>{r}</b>：延迟过高，{a} 毫秒（上限 {b}）",
+        "noanswer": "{w} <b>{r}</b>：隧道已连接，但路由器不响应查询",
+        "stale": "服务器很久没有查询路由器：数据已过期",
+        "fixed": "已恢复（{t}）", "moved": "{w} <b>{r}</b>：现在经节点 {b} 上网（之前 {a}）",
+        "status": "路由器状态", "age": "{n} 分钟前查询", "off": "离线",
+        "nodata": "没有最新数据", "exitw": "出口", "locks": "锁", "none": "还没有路由器。",
+        "hello": "完成，您已获得访问权限。路由器和节点的提醒会发送到这里。",
+        "help": "/status — 路由器状态\n/mute 8 — 8 小时内不提醒（0 — 恢复）\n/leave — 断开与机器人的连接",
+        "help_admin": "\n\n所有者：\n/invite — 给新用户的一次性链接\n/users — 谁有权限，移除权限\n/ping 200 — 高延迟上限，毫秒",
+        "invite": "仅供一人使用的链接，24 小时内有效且只能用一次。请私下发送：\n{a}",
+        "users": "有权限的人：", "owner": "所有者", "del": "移除：{a}", "deleted": "已移除权限：{a}",
+        "joined": "新用户已连接：{a}", "muted": "提醒已关闭 {n} 小时。", "unmuted": "提醒已开启。",
+        "bye": "您已断开。需要新链接才能回来。", "last": "您是唯一的所有者：无法断开。",
+        "pingset": "延迟上限：{n} 毫秒", "c_status": "路由器状态", "c_mute": "静音 N 小时",
+        "c_help": "帮助", "c_invite": "邀请用户", "c_users": "谁有权限", "c_ping": "延迟上限",
+    },
+    "es": {
+        "node": "nodo", "router": "router", "ms": "ms", "min": "min", "h": "h",
+        "offline": "{w} <b>{r}</b> no está disponible: no hay túnel con el servidor",
+        "nogp": "{w} <b>{r}</b>: GoodPass no funciona",
+        "lock1": "{w} <b>{r}</b>: el candado 1 está abierto",
+        "lock2": "{w} <b>{r}</b>: el candado 2 está desactivado",
+        "leak": "{w} <b>{r}</b>: FUGA — sale a internet con su propia IP {a}, no con la de un nodo",
+        "exit": "{w} <b>{r}</b>: la IP de salida {a} no es de ningún nodo",
+        "noexit": "{w} <b>{r}</b>: no hay internet por el túnel",
+        "ping": "{w} <b>{r}</b>: ping alto, {a} ms (límite {b})",
+        "noanswer": "{w} <b>{r}</b>: hay túnel, pero el router no responde a la consulta",
+        "stale": "El servidor lleva tiempo sin consultar los routers: datos antiguos",
+        "fixed": "resuelto ({t})", "moved": "{w} <b>{r}</b>: ahora sale por el nodo {b} (antes {a})",
+        "status": "Estado de los routers", "age": "consultado hace {n} min", "off": "sin conexión",
+        "nodata": "sin datos recientes", "exitw": "salida", "locks": "candados", "none": "Aún no hay routers.",
+        "hello": "Listo, ya tiene acceso. Aquí llegarán los avisos de routers y nodos.",
+        "help": "/status — estado de los routers\n/mute 8 — sin avisos 8 horas (0 — activar)\n/leave — desconectarse del bot",
+        "help_admin": "\n\nPara el propietario:\n/invite — enlace de un solo uso para otra persona\n/users — quién tiene acceso, quitar acceso\n/ping 200 — límite de ping alto, ms",
+        "invite": "Enlace para una persona, válido 24 horas y una sola vez. Envíelo en privado:\n{a}",
+        "users": "Tienen acceso:", "owner": "propietario", "del": "Quitar: {a}", "deleted": "Acceso retirado: {a}",
+        "joined": "Se conectó una persona nueva: {a}", "muted": "Avisos desactivados {n} h.", "unmuted": "Avisos activados.",
+        "bye": "Está desconectado. Para volver necesita un enlace nuevo.", "last": "Es el único propietario: no puede salir.",
+        "pingset": "Límite de ping: {n} ms", "c_status": "Estado de los routers", "c_mute": "Silencio N horas",
+        "c_help": "Ayuda", "c_invite": "Invitar a una persona", "c_users": "Quién tiene acceso", "c_ping": "Límite de ping",
+    },
+}
+
+
+def read_file(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def log(text):
+    print(text, file=sys.stderr, flush=True)
+
+
+# ---- what gpx-hub knows ----
+def parse_status(text):
+    """status file -> {name: {"ts": int, "raw": summary, KEY: VALUE...}}"""
+    out = {}
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 4 or not parts[1].isdigit():
+            continue
+        fields = dict(w.split("=", 1) for w in parts[3].split() if "=" in w)
+        out[parts[0]] = {**fields, "ts": int(parts[1]), "raw": parts[3]}
+    return out
+
+
+def parse_list(text):
+    """gpx-hub list --raw -> {name: online?}; tunnels without a name are skipped"""
+    rows = (line.split("\t") for line in text.splitlines())
+    return {r[0]: r[2] == "online" for r in rows if len(r) >= 3 and not re.fullmatch(r"port-\d+", r[0])}
+
+
+def snapshot():
+    """Current state, or None when gpx-hub did not answer (then nothing is concluded)."""
+    try:
+        res = subprocess.run([HUB_BIN, "list", "--raw"], capture_output=True, text=True, timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        log("gpx-hub list: %s" % type(e).__name__)
+        return None
+    return {"online": parse_list(res.stdout), "status": parse_status(read_file(HUB_STATE))}
+
+
+def ip_of(value):
+    ip = (value or "-").split("/")[0]
+    return "" if ip == "-" else ip
+
+
+# ---- alerts: pure logic, no network ----
+def update_nodes(nodes, snap):
+    """Last known public IP of every node: {name: ip}"""
+    out = {n: ip for n, ip in nodes.items() if n in snap["online"]}
+    for name, st in snap["status"].items():
+        if name not in snap["online"] or "role" not in st:
+            continue
+        if st["role"] == "primary":
+            if ip_of(st.get("wan")):
+                out[name] = ip_of(st["wan"])
+        elif st["role"] == "secondary":
+            out.pop(name, None)
+    return out
+
+
+def router_problems(st, nodes, limit):
+    """Problems of one online router with a fresh status line: {kind: value}"""
+    if "model" not in st:
+        return {"noanswer": ""}
+    bad = {}
+    if st.get("gp") == "down":
+        bad["nogp"] = ""
+    ping = st.get("ping", "-")
+    if ping.isdigit() and int(ping) > limit:
+        bad["ping"] = ping
+    if st.get("role") != "secondary":
+        return bad
+    for lock in ("lock1", "lock2"):
+        if st.get(lock) == "off":
+            bad[lock] = ""
+    out_ip, wan = ip_of(st.get("exit")), ip_of(st.get("wan"))
+    if st.get("gp") != "up" or "exit" not in st:
+        return bad
+    if not out_ip:
+        bad["noexit"] = ""
+    elif out_ip == wan:
+        bad["leak"] = out_ip
+    elif nodes and out_ip not in nodes.values():
+        bad["exit"] = out_ip
+    return bad
+
+
+def current_problems(snap, nodes, limit, now):
+    """-> (problems {"router|kind": value}, routers whose status is not known now)"""
+    found, unknown = {}, set()
+    for name, online in snap["online"].items():
+        if not online:
+            found[name + "|offline"] = ""
+            continue
+        st = snap["status"].get(name)
+        if not st or now - st["ts"] > STATUS_FRESH:
+            unknown.add(name)
+            continue
+        for kind, value in router_problems(st, nodes, limit).items():
+            found["%s|%s" % (name, kind)] = value
+    newest = max((s["ts"] for s in snap["status"].values()), default=0)
+    if newest and any(snap["online"].values()) and now - newest > STATUS_FRESH:
+        found["|stale"] = ""
+    return found, unknown
+
+
+def confirmed(kind, item, now):
+    if kind == "stale":
+        return True
+    if kind == "offline":
+        return now - item["since"] >= OFFLINE_AFTER
+    return item["polls"] >= POLLS_NEEDED.get(kind, POLLS_DEFAULT)
+
+
+def evaluate(mon, snap, limit, now):
+    """One look. -> (new monitor state, events [(type, router, kind, a, b)])
+
+    type: bad | fixed | moved. The first look adopts what is already wrong silently.
+    """
+    first = not mon
+    nodes = update_nodes(mon.get("nodes", {}), snap)
+    found, unknown = current_problems(snap, nodes, limit, now)
+    old = mon.get("items", {})
+    items, events = {}, []
+    for key, value in found.items():
+        name, kind = key.split("|")
+        ts = snap["status"].get(name, {}).get("ts", 0)
+        item = dict(old.get(key) or {"since": now, "polls": 0, "ts": -1, "sent": False})
+        if ts != item["ts"]:
+            item.update(ts=ts, polls=item["polls"] + 1)
+        item["value"] = value
+        if not item["sent"] and (first or confirmed(kind, item, now)):
+            item["sent"] = True
+            if not first:
+                events.append(("bad", name, kind, value, limit))
+        items[key] = item
+    for key, item in old.items():
+        name, kind = key.split("|")
+        if key in items or (name and name not in snap["online"]):
+            continue
+        if kind != "offline" and name in unknown:
+            items[key] = item  # no fresh data: neither broken again nor fixed
+        elif kind != "offline" and snap["online"].get(name) is False:
+            continue  # "offline" says it all
+        elif item["sent"]:
+            events.append(("fixed", name, kind, item.get("value", ""), now - item["since"]))
+    by_ip = {ip: n for n, ip in nodes.items()}
+    via = {n: v for n, v in mon.get("via", {}).items() if n in snap["online"]}
+    for name in snap["online"]:
+        st = snap["status"].get(name, {})
+        node = by_ip.get(ip_of(st.get("exit")))
+        if name in unknown or st.get("role") != "secondary" or not node:
+            continue
+        if via.get(name, node) != node:
+            events.append(("moved", name, "", via[name], node))
+        via[name] = node
+    return {"nodes": nodes, "items": items, "via": via}, events
+
+
+class Lang:
+    def __init__(self, code):
+        self.t = TEXTS.get(code, TEXTS["en"])
+
+    def __call__(self, key, **kw):
+        return self.t[key].format(**kw) if kw else self.t[key]
+
+    def duration(self, sec):
+        mins = max(1, int(sec) // 60)
+        return "%d %s" % (mins, self("min")) if mins < 60 else "%d %s %d %s" % (mins // 60, self("h"), mins % 60, self("min"))
+
+    def who(self, name, nodes):
+        return self("node" if name in nodes else "router")
+
+    def event(self, ev, nodes):
+        typ, name, kind, a, b = ev
+        kw = {"w": self.who(name, nodes), "r": html.escape(name), "a": html.escape(str(a)), "b": html.escape(str(b))}
+        if typ == "moved":
+            return "🔀 " + self("moved", **kw)
+        if typ == "fixed":
+            # the old text describes the problem: strike it out, the news is "fixed"
+            kw["b"] = "—" if kind == "ping" else kw["b"]
+            return "✅ <s>%s</s> — %s" % (self(kind, **kw), self("fixed", t=self.duration(b)))
+        icon = {"leak": "🚨", "offline": "🔴"}.get(kind, "⚠️")
+        return "%s %s" % (icon, self(kind, **kw))
+
+    def status(self, snap, nodes, now):
+        if not snap["online"]:
+            return self("none")
+        by_ip = {ip: n for n, ip in nodes.items()}
+        lines = ["<b>%s</b>" % self("status")]
+        for name, online in snap["online"].items():
+            lines.append(self.status_line(name, online, snap["status"].get(name), by_ip, nodes, now))
+        newest = max((s["ts"] for s in snap["status"].values()), default=0)
+        if newest:
+            lines.append("\n<i>%s</i>" % self("age", n=max(0, now - newest) // 60))
+        return "\n".join(lines)
+
+    def status_line(self, name, online, st, by_ip, nodes, now):
+        head = "<b>%s</b>%s" % (html.escape(name), " (%s)" % self("node") if name in nodes else "")
+        if not online:
+            return "\n🔴 %s — %s" % (head, self("off"))
+        if not st or "model" not in st or now - st["ts"] > STATUS_FRESH:
+            return "\n🟡 %s — %s" % (head, self("nodata"))
+        mark = {"on": "✓", "up": "✓", "off": "✗", "down": "✗"}
+        parts = ["GoodPass " + mark.get(st.get("gp"), "?")]
+        if st.get("role") == "secondary":
+            parts.append("%s %s%s" % (self("locks"), mark.get(st.get("lock1"), "?"), mark.get(st.get("lock2"), "?")))
+        if st.get("ping", "-").isdigit():
+            parts.append("%s %s" % (st["ping"], self("ms")))
+        ip = ip_of(st.get("exit"))
+        node = by_ip.get(ip)
+        via = " (%s)" % html.escape(node) if node and node != name else ""
+        ok = not router_problems(st, nodes, 10 ** 6)
+        return "\n%s %s\n%s\n%s: %s%s" % (
+            "🟢" if ok else "⚠️", head, " · ".join(parts), self("exitw"),
+            html.escape(st.get("exit", "-").replace("/", " ")), via)
+
+
+# ---- Telegram ----
+class ApiError(Exception):
+    def __init__(self, code, retry=0):
+        super().__init__("telegram error %s" % code)
+        self.code, self.retry = code, retry
+
+
+class Api:
+    def __init__(self, token):
+        self._base = "https://api.telegram.org/bot%s/" % token
+
+    def __call__(self, method, timeout=20, **params):
+        req = urllib.request.Request(
+            self._base + method, json.dumps(params).encode(), {"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.load(r)["result"]
+        except urllib.error.HTTPError as e:
+            try:
+                retry = json.load(e).get("parameters", {}).get("retry_after", 0)
+            except ValueError:
+                retry = 0
+            raise ApiError(e.code, retry) from None
+        except (OSError, ValueError, KeyError) as e:
+            # the URL holds the token: only the error type may reach the log
+            raise ApiError(type(e).__name__) from None
+
+
+def digest(code):
+    return hashlib.sha256(code.encode()).hexdigest()
+
+
+class Bot:
+    def __init__(self, api, lang, state_file, owner_cred=""):
+        self.api, self.lang, self.file = api, lang, state_file
+        text = read_file(state_file)
+        # a damaged file must stop the bot, not silently lose the list of people
+        self.st = json.loads(text) if text else {}
+        for key, empty in (("users", {}), ("invites", {}), ("mon", {}), ("outbox", []), ("used", [])):
+            self.st.setdefault(key, empty)
+        self.owner_cred = owner_cred.split()  # "SHA256 EXPIRES"
+        self.name = ""
+
+    def save(self):
+        tmp = self.file + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(self.st, f, ensure_ascii=False)
+        os.replace(tmp, self.file)
+
+    # -- sending --
+    def say(self, chat, text, **extra):
+        self.st["outbox"] = (self.st["outbox"] + [
+            {"chat_id": int(chat), "text": part, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}, **extra}
+            for part in split_text(text)])[-OUTBOX_MAX:]
+
+    def flush(self):
+        """Send what waits; without network it stays and goes out later."""
+        while self.st["outbox"]:
+            msg = self.st["outbox"][0]
+            try:
+                self.api("sendMessage", **msg)
+            except ApiError as e:
+                if e.code not in (400, 403):
+                    log("sendMessage: %s" % e)
+                    if e.retry:
+                        time.sleep(min(e.retry, 60))
+                    return
+                log("message dropped: %s" % e)
+            self.st["outbox"] = self.st["outbox"][1:]
+            self.save()
+
+    def set_commands(self, chat, admin):
+        names = ["status", "mute", "help"] + (["invite", "users", "ping"] if admin else [])
+        try:
+            self.api("setMyCommands", scope={"type": "chat", "chat_id": int(chat)},
+                     commands=[{"command": n, "description": self.lang("c_" + n)} for n in names])
+        except ApiError as e:
+            log("setMyCommands: %s" % e)
+
+    # -- people --
+    def admins(self):
+        return [u for u, v in self.st["users"].items() if v["admin"]]
+
+    def redeem(self, code, now):
+        """-> None (bad code) | True (owner) | False (user). A code works once."""
+        h = digest(code)
+        if len(self.owner_cred) == 2 and secrets.compare_digest(h, self.owner_cred[0]):
+            if h in self.st["used"] or now > int(self.owner_cred[1]):
+                return None
+            self.st["used"] = (self.st["used"] + [h])[-50:]
+            return True
+        expires = self.st["invites"].pop(h, 0)
+        return False if now <= expires else None
+
+    def join(self, uid, person, code, now):
+        admin = self.redeem(code, now)
+        if admin is None:
+            return
+        known = self.st["users"].get(uid, {})
+        label = " ".join(filter(None, [person.get("first_name"), "@" + person["username"] if person.get("username") else ""]))
+        self.st["users"][uid] = {"name": label or uid, "admin": admin or known.get("admin", False), "mute": 0}
+        self.save()
+        log("user joined, admin=%s" % admin)
+        self.set_commands(uid, self.st["users"][uid]["admin"])
+        self.say(uid, self.lang("hello"))
+        self.help(uid)
+        for a in self.admins():
+            if a != uid:
+                self.say(a, self.lang("joined", a=html.escape(label or uid)))
+
+    def drop(self, uid):
+        gone = self.st["users"].pop(uid, None)
+        self.st["outbox"] = [m for m in self.st["outbox"] if str(m["chat_id"]) != uid]
+        try:
+            self.api("deleteMyCommands", scope={"type": "chat", "chat_id": int(uid)})
+        except ApiError as e:
+            log("deleteMyCommands: %s" % e)
+        return gone
+
+    # -- commands --
+    def help(self, uid):
+        self.say(uid, self.lang("help") + (self.lang("help_admin") if self.st["users"][uid]["admin"] else ""))
+
+    def on_message(self, msg, now):
+        person, chat = msg.get("from", {}), msg.get("chat", {})
+        if chat.get("type") != "private" or person.get("is_bot") or "id" not in person:
+            return
+        uid = str(person["id"])
+        words = (msg.get("text") or "").split()
+        cmd = words[0].split("@")[0].lower() if words else ""
+        arg = words[1] if len(words) > 1 else ""
+        if cmd == "/start" and arg:
+            self.join(uid, person, arg, now)
+            return
+        user = self.st["users"].get(uid)
+        if not user:
+            return  # strangers get no answer at all
+        common = {"/status": self.cmd_status, "/mute": self.cmd_mute, "/leave": self.cmd_leave}
+        owner = {"/invite": self.cmd_invite, "/users": self.cmd_users, "/ping": self.cmd_ping}
+        action = common.get(cmd) or (owner.get(cmd) if user["admin"] else None)
+        if action:
+            action(uid, arg, now)
+        else:
+            self.help(uid)
+
+    def cmd_status(self, uid, _arg, now):
+        snap = snapshot()
+        nodes = update_nodes(self.st["mon"].get("nodes", {}), snap) if snap else {}
+        self.say(uid, self.lang.status(snap, nodes, now) if snap else self.lang("nodata"))
+
+    def cmd_mute(self, uid, arg, now):
+        hours = min(int(arg), 720) if arg.isascii() and arg.isdigit() else 8
+        self.st["users"][uid]["mute"] = now + hours * 3600 if hours else 0
+        self.say(uid, self.lang("muted", n=hours) if hours else self.lang("unmuted"))
+
+    def cmd_leave(self, uid, _arg, _now):
+        if self.admins() == [uid]:
+            self.say(uid, self.lang("last"))
+            return
+        self.drop(uid)
+        self.say(uid, self.lang("bye"))
+
+    def cmd_invite(self, uid, _arg, now):
+        code = secrets.token_urlsafe(24)
+        alive = {h: e for h, e in self.st["invites"].items() if e > now}
+        self.st["invites"] = {**alive, digest(code): now + INVITE_TTL}
+        self.say(uid, self.lang("invite", a="https://t.me/%s?start=%s" % (self.name, code)))
+
+    def cmd_users(self, uid, _arg, _now):
+        users = self.st["users"]
+        lines = ["• %s%s" % (html.escape(u["name"]), " — " + self.lang("owner") if u["admin"] else "") for u in users.values()]
+        keys = [[{"text": self.lang("del", a=u["name"][:40]), "callback_data": "del:" + i}] for i, u in users.items() if i != uid]
+        self.say(uid, "\n".join([self.lang("users")] + lines), **({"reply_markup": {"inline_keyboard": keys}} if keys else {}))
+
+    def cmd_ping(self, uid, arg, _now):
+        if arg.isascii() and arg.isdigit() and 10 <= int(arg) <= 5000:
+            self.st["ping"] = int(arg)
+        self.say(uid, self.lang("pingset", n=self.st.get("ping", PING_LIMIT)))
+
+    def on_button(self, q):
+        uid, data = str(q.get("from", {}).get("id")), q.get("data") or ""
+        if uid not in self.admins() or not data.startswith("del:") or data[4:] == uid:
+            return
+        gone = self.drop(data[4:])
+        try:
+            self.api("answerCallbackQuery", callback_query_id=q["id"])
+        except ApiError as e:
+            log("answerCallbackQuery: %s" % e)
+        if gone:
+            self.say(uid, self.lang("deleted", a=html.escape(gone["name"])))
+
+    # -- main loop --
+    def check(self, now):
+        snap = snapshot()
+        if snap is None:
+            return
+        self.st["mon"], events = evaluate(self.st["mon"], snap, self.st.get("ping", PING_LIMIT), now)
+        if events:
+            text = "\n".join(self.lang.event(e, self.st["mon"]["nodes"]) for e in events)
+            log("alerts: " + ", ".join("%s %s %s" % e[:3] for e in events))
+            for uid, user in self.st["users"].items():
+                if user.get("mute", 0) <= now:
+                    self.say(uid, text)
+        self.save()
+
+    def updates(self):
+        params = {"timeout": LONG_POLL, "allowed_updates": ["message", "callback_query"]}
+        if "offset" in self.st:
+            params["offset"] = self.st["offset"]
+        for up in self.api("getUpdates", timeout=LONG_POLL + 15, **params):
+            self.st["offset"] = up["update_id"] + 1
+            try:
+                if "message" in up:
+                    self.on_message(up["message"], int(time.time()))
+                elif "callback_query" in up:
+                    self.on_button(up["callback_query"])
+            except (KeyError, TypeError, ValueError) as e:
+                log("bad update skipped: %s" % type(e).__name__)
+            self.save()
+
+    def run(self):
+        next_check = 0
+        while True:
+            try:
+                if not self.name:
+                    self.name = self.api("getMe")["username"]
+                self.updates()
+            except ApiError as e:
+                log(str(e))
+                if e.code == 401:
+                    sys.exit("the token is not valid: gpx-hub bot setup")
+                time.sleep(max(5, min(e.retry, 60)))
+            if time.time() >= next_check:
+                next_check = time.time() + CHECK_EVERY
+                self.check(int(time.time()))
+            self.flush()
+
+
+def split_text(text):
+    """Cut at line ends so that every part fits in one message."""
+    parts, cur = [], ""
+    for line in text.split("\n"):
+        if cur and len(cur) + len(line) + 1 > MAX_TEXT:
+            parts.append(cur)
+            cur = line
+        else:
+            cur = cur + "\n" + line if cur else line
+    return parts + [cur]
+
+
+def main():
+    token = read_file(os.path.join(CRED_DIR, "bot.token")).strip()
+    if not re.fullmatch(r"\d+:[A-Za-z0-9_-]{30,}", token):
+        sys.exit("no token: gpx-hub bot setup")
+    lang = re.search(r"^HUB_LANG=(\w+)", read_file(HUB_CONF), re.M)
+    owner = read_file(os.path.join(CRED_DIR, "bot.owner"))
+    Bot(Api(token), Lang(lang.group(1) if lang else "en"), os.path.join(STATE_DIR, "state.json"), owner).run()
+
+
+if __name__ == "__main__":
+    main()

@@ -12,3 +12,5 @@ jobs:
         run: SHELL_UNDER_TEST=dash dash tests/run.sh
       - name: tests (busybox)
         run: SHELL_UNDER_TEST="busybox sh" busybox sh tests/run.sh
+      - name: tests (Telegram bot)
+        run: python3 tests/test_bot.py

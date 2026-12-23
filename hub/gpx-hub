@@ -4,8 +4,9 @@
 # Install (one line, as a sudo user):
 #   sudo sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub)" gpx-hub install
 
-HUB_VERSION="0.8.2"
+HUB_VERSION="0.9.0"
 HUB_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub"
+HUB_URL_DIR=${HUB_URL%/*}
 HUB_LANG_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/lang"
 HUB_LANG_INST=${HUB_LANG_INST:-/usr/local/share/gpx-hub/lang}
 HUB_DIR=${HUB_DIR:-/etc/gpx-hub}
@@ -802,7 +803,104 @@ hub_install() {
 	[ -f "$HUB_CONF" ] || hub_init
 	# an update keeps routers, tunnels and ~/.ssh/config as they are
 	hub_poll_install
+	hub_bot_refresh
 	say "$(t hub_38)"
+}
+
+# ---- Telegram bot (hub/gpx-bot): alerts to invited people ----
+HUB_BOT_BIN=${HUB_BOT_BIN:-/usr/local/bin/gpx-bot}
+HUB_BOT_UNIT=${HUB_BOT_UNIT:-/etc/systemd/system/gpx-bot.service}
+HUB_BOT_TOKEN="$HUB_DIR/bot.token" # root only; the service gets it through systemd LoadCredential
+HUB_BOT_OWNER="$HUB_DIR/bot.owner" # "SHA256 EXPIRES" of the one-time owner link
+HUB_BOT_LINK_TTL=86400
+
+# Copy the program and its unit from this checkout, or download them.
+hub_bot_files() {
+	_src=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
+	for _f in gpx-bot gpx-bot.service; do
+		case "$_f" in gpx-bot) _to=$HUB_BOT_BIN ;; *) _to=$HUB_BOT_UNIT ;; esac
+		if [ -f "$_src/gpx-bot.service" ] && [ -f "$_src/$_f" ]; then
+			cp "$_src/$_f" "$_to.tmp" || return 1
+		else
+			curl -fsSL -m 60 "$HUB_URL_DIR/$_f" -o "$_to.tmp" || { rm -f "$_to.tmp"; return 1; }
+		fi
+		mv "$_to.tmp" "$_to" || return 1
+	done
+	chmod 755 "$HUB_BOT_BIN" && chmod 644 "$HUB_BOT_UNIT"
+}
+
+# Telegram API call; the token goes through stdin, so it is not visible in "ps".
+hub_bot_api() { # METHOD
+	printf 'url = "https://api.telegram.org/bot%s/%s"\n' "$(cat "$HUB_BOT_TOKEN" 2>/dev/null)" "$1" |
+		curl -s -m 15 -K - 2>/dev/null
+}
+hub_bot_name() { hub_bot_api getMe | sed -n 's/.*"username":"\([A-Za-z0-9_]*\)".*/\1/p'; }
+
+hub_bot_setup() { # token on stdin (or typed)
+	need_root
+	command -v python3 >/dev/null 2>&1 || die "$(t bot_nopy)"
+	[ ! -t 0 ] || printf '%s' "$(t bot_ask)" >&2
+	read -r _tok || [ -n "$_tok" ] || _tok=""
+	_tok=$(printf '%s' "$_tok" | tr -d ' \r\t')
+	printf '%s\n' "$_tok" | grep -qE '^[0-9]+:[A-Za-z0-9_-]{30,}$' || die "$(t bot_badtok)"
+	mkdir -p "$HUB_DIR"
+	_old=$(cat "$HUB_BOT_TOKEN" 2>/dev/null)
+	(umask 077; printf '%s\n' "$_tok" >"$HUB_BOT_TOKEN")
+	chmod 600 "$HUB_BOT_TOKEN"
+	if [ -z "$(hub_bot_name)" ]; then
+		if [ -n "$_old" ]; then printf '%s\n' "$_old" >"$HUB_BOT_TOKEN"; else rm -f "$HUB_BOT_TOKEN"; fi
+		die "$(t bot_badtok)"
+	fi
+	hub_bot_files || die "$(t hub_36)"
+	hub_bot_link
+	systemctl enable gpx-bot >/dev/null 2>&1
+}
+
+# One-time link that makes a person the owner of the bot. The bot learns only its hash.
+hub_bot_link() {
+	need_root
+	[ -s "$HUB_BOT_TOKEN" ] || die "$(t bot_off)"
+	_nm=$(hub_bot_name)
+	[ -n "$_nm" ] || die "$(t bot_badtok)"
+	_code=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+	_sum=$(printf '%s' "$_code" | sha256sum | cut -d' ' -f1)
+	(umask 077; printf '%s %s\n' "$_sum" "$(($(date +%s) + HUB_BOT_LINK_TTL))" >"$HUB_BOT_OWNER")
+	systemctl daemon-reload
+	systemctl restart gpx-bot || die "$(t bot_fail)"
+	say "$(t bot_link "https://t.me/$_nm?start=$_code")"
+}
+
+hub_bot_status() {
+	if [ ! -f "$HUB_BOT_UNIT" ]; then say "$(t bot_off)"
+	elif systemctl is-active gpx-bot >/dev/null 2>&1; then say "$(t bot_on)"
+	else say "$(t bot_fail)"; fi
+}
+
+# The list of people stays in /var/lib/gpx-bot: "bot setup" brings everything back.
+hub_bot_off() {
+	need_root
+	systemctl disable --now gpx-bot >/dev/null 2>&1
+	rm -f "$HUB_BOT_UNIT" "$HUB_BOT_BIN" "$HUB_BOT_TOKEN" "$HUB_BOT_OWNER"
+	systemctl daemon-reload
+	say "$(t bot_off)"
+}
+
+# gpx-hub install / update: an installed bot gets the new code too.
+hub_bot_refresh() {
+	[ -f "$HUB_BOT_UNIT" ] && [ -s "$HUB_BOT_TOKEN" ] || return 0
+	hub_bot_files || { say "$(t hub_36)"; return 0; }
+	systemctl daemon-reload
+	systemctl restart gpx-bot || say "$(t bot_fail)"
+}
+
+hub_bot() {
+	case "${1:-status}" in
+	setup) hub_bot_setup ;;
+	link) hub_bot_link ;;
+	status) hub_bot_status ;;
+	off) hub_bot_off ;;
+	*) usage; exit 2 ;;
+	esac
 }
 
 hub_menu() {
@@ -825,6 +923,7 @@ hub_menu() {
 		say "$(t up_item)"
 		say "$(t sy_item)"
 		say "$(t rb_item)"
+		say "$(t bot_item)"
 		say "$(t mn_24)"
 		printf "$M_hub_46"
 		read -r _c || _c=q
@@ -841,6 +940,7 @@ hub_menu() {
 		u | U) ask "$(t key_which)" "all"; (hub_update_routers "$_a") ;;
 		s | S) (hub_sync) ;;
 		r | R) ask "$(t key_which)" "all"; (hub_reboot_routers "$_a") ;;
+		b | B) hub_bot_status; if [ -f "$HUB_BOT_UNIT" ]; then say "$(t bot_more)"; else (hub_bot_setup); fi ;;
 		h | H | '?') usage ;;
 		q | Q | 0) break ;;
 		esac
@@ -893,6 +993,7 @@ main() {
 		hub_update_routers "$_who"
 		;;
 	status) hub_status_raw ;;
+	bot) hub_bot "$1" ;;
 	cron) hub_poll_install ;;
 	lang) if [ -n "$1" ]; then hub_lang_set "$1"; else say "$(t lang_now "$(hub_lang_pick)")"; fi ;;
 	sshconfig) if [ "$1" = local ]; then hub_user_sshconfig; else hub_sshconfig; fi ;;
