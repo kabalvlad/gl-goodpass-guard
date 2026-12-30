@@ -377,3 +377,78 @@ test_summary_tunnel_ping_only_for_clients() {
 	echo primary >"$MOCK_OUT/mptun_tools"
 	assert_contains "$(gpg summary --ping hub.example.org)" "tping=-"
 }
+
+# ---- gpx diag: the report for the server ----
+diag_seed() {
+	seed_router
+	echo secondary >"$MOCK_OUT/mptun_tools"
+	uci set mptun.global.enable=1
+	uci set mptun.global.dns=10.1.1.2
+	echo 5000 >"$SB/uptime"; export PROC_UPTIME="$SB/uptime"
+	echo '19: mptun0: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420' >"$MOCK_OUT/ip_link_show_mptun0"
+}
+ping_says() { echo "5 packets transmitted, 5 packets received, $2% packet loss" >"$MOCK_OUT/$(mock_key ping -c 5 -W 2 $1)"; }
+first() { gpg diag "$@" 2>/dev/null | head -1; }
+
+test_diag_ensure_switches_both_locks_on() {
+	diag_seed
+	out=$(first --ensure)
+	assert_contains "$out" "cause=lock_never"
+	assert_contains "$out" "guard=on:1,"
+	assert_eq "$(uci_get 'firewall.@forwarding[0].enabled')" 0
+	cmp -s "$REPO/files/firewall.killswitch" "$KS_FILE" || fail "no rules file"
+	printf -- '-A KS_FWD -j REJECT\n' >"$MOCK_OUT/iptables_-w_10_-S_KS_FWD"
+	: >"$MOCK_LOG"
+	assert_contains "$(first --ensure)" "guard=none"
+	grep -q "firewall reload" "$MOCK_LOG" && fail "firewall reloaded without need"
+	return 0
+}
+
+test_diag_without_ensure_changes_nothing() {
+	diag_seed
+	assert_contains "$(first)" "guard=-"
+	[ ! -e "$KS_FILE" ] || fail "protection switched on"
+}
+
+test_diag_ensure_skips_nodes_and_routers_without_goodpass() {
+	diag_seed
+	echo primary >"$MOCK_OUT/mptun_tools"
+	assert_contains "$(first --ensure)" "guard=skip"
+	echo secondary >"$MOCK_OUT/mptun_tools"
+	uci set mptun.global.enable=0
+	assert_contains "$(first --ensure)" "guard=skip"
+	[ ! -e "$KS_FILE" ] || fail "locks switched on"
+}
+
+test_diag_ensure_respects_the_timer() {
+	diag_seed
+	gpg -y protect on >/dev/null
+	uci set gpguard.protect.lock2=0
+	uci set gpguard.protect.lock2_until=$(($(date +%s) + 600))
+	out=$(first --ensure)
+	assert_contains "$out" "cause=lock_timer"
+	assert_contains "$out" "guard=timer:2"
+	assert_eq "$(uci_get gpguard.protect.lock2)" 0
+}
+
+test_diag_names_the_cause() {
+	skip_on_busybox ping
+	diag_seed
+	printf -- '-A KS_FWD -j REJECT\n' >"$MOCK_OUT/iptables_-w_10_-S_KS_FWD"
+	gpg -y protect on >/dev/null
+	for h in 1.1.1.1 "-I mptun0 10.1.1.2" "-I mptun0 1.1.1.1"; do ping_says "$h" 0; done
+	assert_contains "$(first)" "cause=passed "
+	assert_contains "$(first --off 100)" "cause=line "
+	assert_contains "$(first --off 9000)" "cause=reboot "
+	ping_says "-I mptun0 1.1.1.1" 40
+	assert_contains "$(first)" "cause=tunnel_loss "
+	ping_says "-I mptun0 1.1.1.1" 100
+	assert_contains "$(first)" "cause=node_noinet "
+	ping_says "-I mptun0 10.1.1.2" 100
+	assert_contains "$(first)" "cause=node_silent "
+	ping_says 1.1.1.1 100
+	assert_contains "$(first)" "cause=wan_down,node_silent "
+	rm "$MOCK_OUT/ip_link_show_mptun0"
+	ping_says 1.1.1.1 0
+	assert_contains "$(first)" "cause=gp_off "
+}

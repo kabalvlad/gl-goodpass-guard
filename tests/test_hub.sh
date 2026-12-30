@@ -597,3 +597,69 @@ test_hub_bot_restore_takes_only_known_files() {
 	hub bot restore "$SB/bad.tgz" >/dev/null 2>&1 && fail "junk accepted"
 	return 0
 }
+
+# ---- guard: locks always on, trouble reports ----
+RD() { dirname "$HUB_STATE"; }
+diag_file() { printf '%s' "$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 "$1")"; }
+guard_seed() { poll_seed "$1"; hub guard on >/dev/null; : >"$MOCK_LOG"; }
+
+test_guard_is_off_by_default_and_remembered() {
+	poll_seed 'model=x role=secondary gp=up lock1=off lock2=off exit=5.5.5.5/GE'
+	hub poll
+	grep -q "gpx diag" "$MOCK_LOG" && fail "guard works without being switched on"
+	assert_contains "$(hub guard)" "охрана выключена"
+	hub guard on >/dev/null
+	hub lang en >/dev/null
+	grep -qx 'HUB_GUARD=on' "$HUB_DIR/hub.conf" || fail "forgotten: $(cat "$HUB_DIR/hub.conf")"
+	hub guard off >/dev/null
+	! grep -q HUB_GUARD "$HUB_DIR/hub.conf" || fail "not switched off"
+}
+
+test_guard_switches_lost_lock_on_every_time() {
+	guard_seed 'model=x role=secondary gp=up lock1=on lock2=off exit=5.5.5.5/GE'
+	printf 'cause=lock_lost guard=on:2\ndetails\n' >"$(diag_file 'gpx diag --ensure')"
+	hub poll; hub poll
+	assert_eq "$(grep -c 'gpx diag --ensure' "$MOCK_LOG")" 2
+	out=$(hub reports)
+	assert_contains "$out" "tbilisi: замок 2 был выключен — правила замка пропали"
+	assert_contains "$out" "сервер снова включил замок 2"
+	f=$(cut -f7 "$(RD)/reports/index" | head -1)
+	assert_contains "$(hub reports "$f")" "details"
+	assert_contains "$(hub reports "$f")" "all routers as the server saw them"
+	assert_eq "$(stat -c %a "$(RD)/reports/$f")" 600
+}
+
+test_guard_does_not_hammer_a_lock_it_cannot_switch_on() {
+	guard_seed 'model=x role=secondary gp=up lock1=off lock2=on exit=5.5.5.5/GE'
+	echo 'cause=lock_lost guard=fail:1' >"$(diag_file 'gpx diag --ensure')"
+	hub poll; hub poll
+	assert_eq "$(grep -c 'gpx diag' "$MOCK_LOG")" 1
+}
+
+test_guard_never_touches_nodes_and_healthy_clients() {
+	guard_seed 'model=x role=primary gp=up lock1=off lock2=off exit=5.5.5.5/GE'
+	hub poll
+	echo 'model=x role=secondary gp=up lock1=on lock2=on exit=5.5.5.5/GE' >"$SUMMARY"
+	hub poll
+	grep -q "gpx diag" "$MOCK_LOG" && fail "asked without a reason"
+	return 0
+}
+
+test_guard_reports_tunnel_trouble_once_and_the_return() {
+	guard_seed 'model=x role=secondary gp=up lock1=on lock2=on exit=- wan=1.2.3.4/BY'
+	echo 'cause=node_silent guard=-' >"$(diag_file 'gpx diag')"
+	hub poll; hub poll
+	assert_eq "$(grep -c 'gpx diag' "$MOCK_LOG")" 1 "one report per trouble"
+	assert_contains "$(hub reports tbilisi)" "нет интернета через туннель — нода не отвечает через туннель"
+	rm -f "$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
+	hub poll
+	[ -s "$(RD)/reports/.off.tbilisi" ] || fail "absence not noted"
+	hub_online
+	echo 'model=x role=secondary gp=up lock1=on lock2=on exit=5.5.5.5/GE' >"$SUMMARY"
+	: >"$MOCK_LOG"
+	hub poll
+	grep -q "gpx diag --off [0-9]" "$MOCK_LOG" || fail "no report after the return"
+	[ ! -e "$(RD)/reports/.off.tbilisi" ] || fail "still marked as away"
+	assert_contains "$(hub reports)" "был не на связи — роутер не прислал отчёт"
+	assert_contains "$(hub reports ../../etc/passwd 2>&1)" "gpx-hub"
+}

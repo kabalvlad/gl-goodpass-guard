@@ -141,6 +141,7 @@ lock_on() {
 	fi
 	base_ensure
 	run "$INITD/firewall" reload
+	logger -t gpguard "lock $1 on" 2>/dev/null
 	ok "$(t lk_now_on "$1")"
 }
 
@@ -175,6 +176,7 @@ lock_off() { # N MINUTES
 		base_remove
 		run "$INITD/firewall" restart
 	fi
+	logger -t gpguard "lock $1 off by command (minutes: $2, from: ${SSH_CLIENT:-console})" 2>/dev/null
 	ok "$(t lk_now_off "$1")"
 }
 

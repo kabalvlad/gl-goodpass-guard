@@ -470,6 +470,8 @@ M_hub_txt_1='gpx-hub — meeting server for SSH to gpx routers
   gpx-hub poll                 ask the routers now (cron does it every minute)
   gpx-hub reap                 remove stale sessions of routers that came back (cron: every minute)
   gpx-hub cron                 turn on polling every minute
+  gpx-hub guard on|off          guard: keep locks 1 and 2 on at clients, collect trouble reports
+  gpx-hub reports [NAME|FILE]    trouble reports: the list or one in full
   gpx-hub update-routers [NAME|all] [-y]   update gpx on the routers
   gpx-hub sync                 keys of all listed devices -> every router
   gpx-hub reboot-routers [NAME|all] [-y]   reboot routers
@@ -630,3 +632,34 @@ M_bot_more='Bot folder: %s (docker-compose.yml, .env). New owner link: gpx-hub b
 M_bot_edited='you changed %s, keeping it. The new version is next to it: %s'
 M_bot_badbak='not a bot backup: %s'
 M_bot_restored='people and journal restored, the bot was restarted'
+
+# guard and trouble reports
+M_gd_on='guard is on: locks 1 and 2 of client routers are switched on automatically, trouble reports are kept'
+M_gd_off='guard is off (turn on: sudo gpx-hub guard on)'
+M_gd_none='No trouble reports yet.'
+M_gd_open='Open a full report: gpx-hub reports FILE-NAME'
+M_gd_item='  g) Trouble reports and lock guard'
+M_kd_back='was away'
+M_kd_noexit='no internet through the tunnel'
+M_kd_nogp='GoodPass was down'
+M_kd_lock1='lock 1 was open'
+M_kd_lock2='lock 2 was off'
+M_dg_reboot='the router rebooted or lost power'
+M_dg_line='the connection was lost, no reboot'
+M_dg_wan_down='the router has no internet from the provider'
+M_dg_wan_loss='the provider loses packets'
+M_dg_gp_off='the GoodPass tunnel is not up'
+M_dg_node_silent='the node does not answer through the tunnel'
+M_dg_node_noinet='the node answers but has no internet'
+M_dg_tunnel_loss='the tunnel loses packets'
+M_dg_lock_timer='the lock is off for a while'
+M_dg_lock_user='the lock was switched off by a command'
+M_dg_lock_never='protection was never set up'
+M_dg_lock_lost='the lock rules disappeared (firmware or another program)'
+M_dg_passed='already over when checked'
+M_dg_norep='the router sent no report'
+M_gr_on='the server switched lock %s on again'
+M_gr_timer='lock %s comes back by its timer'
+M_gr_fail='lock %s could not be switched on'
+M_gr_none='the locks were already on'
+M_gr_skip='the guard does not apply here'

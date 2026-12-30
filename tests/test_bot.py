@@ -63,12 +63,8 @@ class Alerts(unittest.TestCase):
         self.assertEqual(self.look(60, client_on=False), [])
         self.assertEqual(self.look(60), [("fixed", "c1", "offline")])
 
-    def test_lock2_needs_two_polls(self):
-        off = CLIENT.replace("lock2=on", "lock2=off")
-        self.assertEqual(self.look(60, client=off), [])
-        self.assertEqual(self.look(60), [])
-        self.look(60, client=off)
-        self.assertEqual(self.look(60, client=off), [("bad", "c1", "lock2")])
+    def test_lock2_at_once(self):
+        self.assertEqual(self.look(60, client=CLIENT.replace("lock2=on", "lock2=off")), [("bad", "c1", "lock2")])
 
     def test_public_ip_of_offline_router(self):
         text = "a\t1.1.1.1\t1000\t1000\nb\t2.2.2.2\t500\t1000\nc\t3.3.3.3\t0\t1000\nd\t4.4.4.4\t1\t10\nbroken"
@@ -79,6 +75,17 @@ class Alerts(unittest.TestCase):
             out = bot.Lang(code).status(s, {}, self.now)
             self.assertIn("2.2.2.2", out)
             self.assertNotIn("1.1.1.1", out)  # online: nothing to explain
+
+    def test_reports_in_every_language(self):
+        text = "900\tc1\tback,lock2\treboot,lock_lost,newcode\ton:2\t90\tf.txt\nbroken\n1\told\tnogp\tgp_off\t-\t0\tf.txt"
+        rows = bot.parse_reports(text)
+        for code in ("ru", "en", "zh", "es"):
+            self.assertEqual(bot.Lang(code).reports([], 1000), bot.TEXTS[code]["rep_none"])
+            out = bot.Lang(code).reports(rows, 1000)
+            self.assertIn(bot.TEXTS[code]["dg_lock_lost"], out)
+            self.assertIn(bot.TEXTS[code]["gr_on"].format(a=2), out)
+            self.assertNotIn("newcode", out)
+        self.assertNotIn("<b>old</b>", bot.Lang("ru").reports(rows, 8 * 86400))
 
     def test_short_reboot_is_silent(self):
         self.look(60, client_on=False)

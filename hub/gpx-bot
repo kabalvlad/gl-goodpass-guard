@@ -39,19 +39,46 @@ OUTBOX_MAX = 200
 MUTE_HOURS = (1, 8, 24)
 PING_LIMITS = (150, 200, 250, 300, 500)
 # Buttons under the chat: rows of command names; the second part is for owners only.
-KEYS_ALL = (("status", "log"), ("mute", "help"))
+KEYS_ALL = (("status", "log"), ("reports", "mute"), ("help",))
 KEYS_ADMIN = (("invite", "users"), ("ping", "backup"))
-KEYS_VERSION = 3      # +1 when the keyboard changes: everybody gets the new one once
+KEYS_VERSION = 4      # +1 when the keyboard changes: everybody gets the new one once
 LOG_DAYS = (1, 7, 30)
 LOG_KEEP = 90 * 86400 # s the journal is kept
 LOG_LINES = 40        # Telegram allows 100 formatted pieces in one message
+REPORT_LINES = 15
 ICONS = {"leak": "🚨", "offline": "🔴", "moved": "🔀"}
 # How many router polls (one a minute) must agree before the alert goes out.
-POLLS_NEEDED = {"leak": 1, "lock1": 1, "lock2": 2}
+POLLS_NEEDED = {"leak": 1, "lock1": 1, "lock2": 1}
 POLLS_DEFAULT = 5
 
 TEXTS = {
     "ru": {
+        "b_reports": "🧾 Отчёты", "c_reports": "Отчёты о сбоях", "rep_head": "Отчёты о сбоях за 7 дней",
+        "rep_none": "Сбоев за 7 дней не было.",
+        "kd_back": "был не на связи",
+        "kd_noexit": "нет интернета через туннель",
+        "kd_nogp": "GoodPass не работал",
+        "kd_lock1": "замок 1 был открыт",
+        "kd_lock2": "замок 2 был выключен",
+        "dg_reboot": "роутер перезагрузился или пропадало питание",
+        "dg_line": "пропадала связь, без перезагрузки",
+        "dg_wan_down": "у роутера нет интернета от провайдера",
+        "dg_wan_loss": "провайдер теряет пакеты",
+        "dg_gp_off": "туннель GoodPass не поднят",
+        "dg_node_silent": "нода не отвечает через туннель",
+        "dg_node_noinet": "нода отвечает, но у неё нет интернета",
+        "dg_tunnel_loss": "туннель теряет пакеты",
+        "dg_lock_timer": "замок выключен на время",
+        "dg_lock_user": "замок выключен командой",
+        "dg_lock_never": "защита ещё не была настроена",
+        "dg_lock_lost": "правила замка пропали (прошивка или другая программа)",
+        "dg_passed": "к моменту проверки уже прошло",
+        "dg_norep": "роутер не прислал отчёт",
+        "gr_on": "сервер снова включил замок {a}",
+        "gr_timer": "замок {a} вернётся сам по таймеру",
+        "gr_fail": "не удалось включить замок {a}",
+        "gr_none": "замки уже были включены",
+        "gr_skip": "охрана здесь не действует",
         "node": "нода", "router": "роутер", "ms": "мс", "min": "мин", "h": "ч",
         "offline": "{w} <b>{r}</b> недоступен: туннеля до сервера нет",
         "nogp": "{w} <b>{r}</b>: GoodPass не работает",
@@ -69,7 +96,7 @@ TEXTS = {
         "wan_shut": "внешний IP {a}: пинг закрыт, проверить нельзя",
         "nodata": "нет свежих данных", "exitw": "Выход", "pingw": "Пинг до роутера", "none": "Роутеров пока нет.",
         "hello": "Готово, доступ открыт. Сюда будут приходить оповещения о роутерах и нодах.",
-        "help": "📊 Состояние — все роутеры и ноды сейчас\n📜 Журнал — кто, когда и на сколько отваливался\n🔕 Тишина — на время выключить оповещения",
+        "help": "📊 Состояние — все роутеры и ноды сейчас\n📜 Журнал — кто, когда и на сколько отваливался\n🧾 Отчёты — причины сбоев и что сделал сервер\n🔕 Тишина — на время выключить оповещения",
         "help_admin": "\n➕ Пригласить — одноразовая ссылка для нового человека\n👥 Люди — кто подключён, убрать доступ\n📶 Порог пинга — с какого значения предупреждать\n💾 Бэкап — файл с людьми и журналом (сам приходит каждую ночь)",
         "invite": "Ссылка на одного человека, работает 24 часа и один раз. Перешлите её лично:\n{a}",
         "users": "Доступ есть у:", "owner": "владелец", "del": "Убрать: {a}", "deleted": "Доступ убран: {a}",
@@ -99,6 +126,32 @@ TEXTS = {
         "backup_bad": "❌ <b>Бэкап не сделан</b> · {t}\nПричина: {a}. Попробую ещё раз через 10 минут.",
     },
     "en": {
+        "b_reports": "🧾 Reports", "c_reports": "Trouble reports", "rep_head": "Trouble reports, 7 days",
+        "rep_none": "No trouble in 7 days.",
+        "kd_back": "was away",
+        "kd_noexit": "no internet through the tunnel",
+        "kd_nogp": "GoodPass was down",
+        "kd_lock1": "lock 1 was open",
+        "kd_lock2": "lock 2 was off",
+        "dg_reboot": "the router rebooted or lost power",
+        "dg_line": "the connection was lost, no reboot",
+        "dg_wan_down": "the router has no internet from the provider",
+        "dg_wan_loss": "the provider loses packets",
+        "dg_gp_off": "the GoodPass tunnel is not up",
+        "dg_node_silent": "the node does not answer through the tunnel",
+        "dg_node_noinet": "the node answers but has no internet",
+        "dg_tunnel_loss": "the tunnel loses packets",
+        "dg_lock_timer": "the lock is off for a while",
+        "dg_lock_user": "the lock was switched off by a command",
+        "dg_lock_never": "protection was never set up",
+        "dg_lock_lost": "the lock rules disappeared (firmware or another program)",
+        "dg_passed": "already over when checked",
+        "dg_norep": "the router sent no report",
+        "gr_on": "the server switched lock {a} on again",
+        "gr_timer": "lock {a} comes back by its timer",
+        "gr_fail": "lock {a} could not be switched on",
+        "gr_none": "the locks were already on",
+        "gr_skip": "the guard does not apply here",
         "node": "node", "router": "router", "ms": "ms", "min": "min", "h": "h",
         "offline": "{w} <b>{r}</b> is unreachable: no tunnel to the server",
         "nogp": "{w} <b>{r}</b>: GoodPass is down",
@@ -116,7 +169,7 @@ TEXTS = {
         "wan_shut": "public IP {a}: ping is blocked, cannot check",
         "nodata": "no fresh data", "exitw": "Exit", "pingw": "Ping to the router", "none": "No routers yet.",
         "hello": "Done, you have access. Router and node alerts will arrive here.",
-        "help": "📊 Status — all routers and nodes now\n📜 Journal — what went down, when and for how long\n🔕 Silence — switch alerts off for a while",
+        "help": "📊 Status — all routers and nodes now\n📜 Journal — what went down, when and for how long\n🧾 Reports — causes of trouble and what the server did\n🔕 Silence — switch alerts off for a while",
         "help_admin": "\n➕ Invite — one-time link for a new person\n👥 People — who has access, remove access\n📶 Ping limit — when to warn\n💾 Backup — a file with people and the journal (also sent every night)",
         "invite": "Link for one person, works for 24 hours and only once. Send it privately:\n{a}",
         "users": "People with access:", "owner": "owner", "del": "Remove: {a}", "deleted": "Access removed: {a}",
@@ -146,6 +199,32 @@ TEXTS = {
         "backup_bad": "❌ <b>Backup failed</b> · {t}\nReason: {a}. Trying again in 10 minutes.",
     },
     "zh": {
+        "b_reports": "🧾 报告", "c_reports": "故障报告", "rep_head": "7 天内的故障报告",
+        "rep_none": "7 天内没有故障。",
+        "kd_back": "曾离线",
+        "kd_noexit": "隧道无法上网",
+        "kd_nogp": "GoodPass 未工作",
+        "kd_lock1": "锁 1 曾打开",
+        "kd_lock2": "锁 2 曾关闭",
+        "dg_reboot": "路由器重启或断电",
+        "dg_line": "连接中断，未重启",
+        "dg_wan_down": "路由器没有运营商网络",
+        "dg_wan_loss": "运营商丢包",
+        "dg_gp_off": "GoodPass 隧道未建立",
+        "dg_node_silent": "节点在隧道中无响应",
+        "dg_node_noinet": "节点有响应但没有网络",
+        "dg_tunnel_loss": "隧道丢包",
+        "dg_lock_timer": "锁被临时关闭",
+        "dg_lock_user": "锁被命令关闭",
+        "dg_lock_never": "从未设置保护",
+        "dg_lock_lost": "锁规则消失（固件或其他程序）",
+        "dg_passed": "检查时已恢复",
+        "dg_norep": "路由器未发送报告",
+        "gr_on": "服务器已重新开启锁 {a}",
+        "gr_timer": "锁 {a} 将按定时器恢复",
+        "gr_fail": "无法开启锁 {a}",
+        "gr_none": "锁本来就已开启",
+        "gr_skip": "守护不适用于此处",
         "node": "节点", "router": "路由器", "ms": "毫秒", "min": "分钟", "h": "小时",
         "offline": "{w} <b>{r}</b> 无法访问：到服务器的隧道已断开",
         "nogp": "{w} <b>{r}</b>：GoodPass 未工作",
@@ -163,7 +242,7 @@ TEXTS = {
         "wan_shut": "公网 IP {a}：ping 被屏蔽，无法检查",
         "nodata": "没有最新数据", "exitw": "出口", "pingw": "到路由器的延迟", "none": "还没有路由器。",
         "hello": "完成，您已获得访问权限。路由器和节点的提醒会发送到这里。",
-        "help": "📊 状态 — 所有路由器和节点的当前状态\n📜 日志 — 什么设备何时离线、持续多久\n🔕 静音 — 暂时关闭提醒",
+        "help": "📊 状态 — 所有路由器和节点的当前状态\n📜 日志 — 什么设备何时离线、持续多久\n🧾 报告 — 故障原因和服务器的处理\n🔕 静音 — 暂时关闭提醒",
         "help_admin": "\n➕ 邀请 — 给新用户的一次性链接\n👥 用户 — 谁有权限，移除权限\n📶 延迟上限 — 何时提醒\n💾 备份 — 包含用户和日志的文件（每晚自动发送）",
         "invite": "仅供一人使用的链接，24 小时内有效且只能用一次。请私下发送：\n{a}",
         "users": "有权限的人：", "owner": "所有者", "del": "移除：{a}", "deleted": "已移除权限：{a}",
@@ -193,6 +272,32 @@ TEXTS = {
         "backup_bad": "❌ <b>备份失败</b> · {t}\n原因：{a}。10 分钟后重试。",
     },
     "es": {
+        "b_reports": "🧾 Informes", "c_reports": "Informes de fallos", "rep_head": "Informes de fallos, 7 días",
+        "rep_none": "Sin fallos en 7 días.",
+        "kd_back": "estuvo sin conexión",
+        "kd_noexit": "sin internet por el túnel",
+        "kd_nogp": "GoodPass no funcionaba",
+        "kd_lock1": "el candado 1 estuvo abierto",
+        "kd_lock2": "el candado 2 estuvo desactivado",
+        "dg_reboot": "el router se reinició o se quedó sin corriente",
+        "dg_line": "se perdió la conexión, sin reinicio",
+        "dg_wan_down": "el router no tiene internet del proveedor",
+        "dg_wan_loss": "el proveedor pierde paquetes",
+        "dg_gp_off": "el túnel GoodPass no está activo",
+        "dg_node_silent": "el nodo no responde por el túnel",
+        "dg_node_noinet": "el nodo responde pero no tiene internet",
+        "dg_tunnel_loss": "el túnel pierde paquetes",
+        "dg_lock_timer": "candado desactivado por un tiempo",
+        "dg_lock_user": "candado desactivado con un comando",
+        "dg_lock_never": "la protección nunca se configuró",
+        "dg_lock_lost": "las reglas del candado desaparecieron (firmware u otro programa)",
+        "dg_passed": "ya había pasado al comprobar",
+        "dg_norep": "el router no envió informe",
+        "gr_on": "el servidor volvió a activar el candado {a}",
+        "gr_timer": "el candado {a} volverá con su temporizador",
+        "gr_fail": "no se pudo activar el candado {a}",
+        "gr_none": "los candados ya estaban activados",
+        "gr_skip": "la guardia no se aplica aquí",
         "node": "nodo", "router": "router", "ms": "ms", "min": "min", "h": "h",
         "offline": "{w} <b>{r}</b> no está disponible: no hay túnel con el servidor",
         "nogp": "{w} <b>{r}</b>: GoodPass no funciona",
@@ -210,7 +315,7 @@ TEXTS = {
         "wan_shut": "IP pública {a}: ping bloqueado, no se puede comprobar",
         "nodata": "sin datos recientes", "exitw": "Salida", "pingw": "Ping al router", "none": "Aún no hay routers.",
         "hello": "Listo, ya tiene acceso. Aquí llegarán los avisos de routers y nodos.",
-        "help": "📊 Estado — todos los routers y nodos ahora\n📜 Registro — qué falló, cuándo y por cuánto tiempo\n🔕 Silencio — desactivar los avisos un tiempo",
+        "help": "📊 Estado — todos los routers y nodos ahora\n📜 Registro — qué falló, cuándo y por cuánto tiempo\n🧾 Informes — causas de los fallos y qué hizo el servidor\n🔕 Silencio — desactivar los avisos un tiempo",
         "help_admin": "\n➕ Invitar — enlace de un solo uso para otra persona\n👥 Personas — quién tiene acceso, quitar acceso\n📶 Límite de ping — cuándo avisar\n💾 Copia — archivo con las personas y el registro (también llega cada noche)",
         "invite": "Enlace para una persona, válido 24 horas y una sola vez. Envíelo en privado:\n{a}",
         "users": "Tienen acceso:", "owner": "propietario", "del": "Quitar: {a}", "deleted": "Acceso retirado: {a}",
@@ -284,6 +389,12 @@ def parse_wan(text, now):
         if now - checked <= ONLINE_FRESH:
             out[parts[0]] = (parts[1], "wan_shut" if not pong else "wan_ok" if pong == checked else "wan_no")
     return out
+
+
+def parse_reports(text):
+    """reports/index of gpx-hub -> [(time, router, kinds, causes, guard)], codes only"""
+    rows = (line.split("\t") for line in text.splitlines())
+    return [(int(r[0]), r[1], r[2].split(","), r[3].split(","), r[4].split(",")) for r in rows if len(r) == 7 and r[0].isdigit()]
 
 
 def snapshot():
@@ -565,6 +676,22 @@ class Lang:
             return self.journal_line("🟢", row[0], row[1], self("back", t=time_))
         return self.journal_line("✅", row[0], row[1], "%s — %s" % (self.journal_what(row), self("fixed", t=time_)))
 
+    def words(self, prefix, codes):
+        """Codes of a report in this language; unknown ones (a newer gpx) are skipped"""
+        known = [c.partition(":") for c in codes if prefix + c.partition(":")[0] in self.t]
+        return ", ".join(self(prefix + code, a=html.escape(arg)) for code, _, arg in known)
+
+    def reports(self, rows, now):
+        rows = [r for r in rows if now - r[0] <= 7 * 86400][-REPORT_LINES:]
+        if not rows:
+            return self("rep_none")
+        out = ["<b>%s</b>" % self("rep_head")]
+        for ts, name, kinds, causes, guard in reversed(rows):
+            done = self.words("gr_", [g for g in guard if g not in ("none", "skip")])
+            out.append("\n%s <b>%s</b>: %s\n→ %s%s" % (local_time(ts), html.escape(name), self.words("kd_", kinds),
+                                                    self.words("dg_", causes), "\n🔒 " + done if done else ""))
+        return "\n".join(out)
+
     def status(self, snap, nodes, now):
         if not snap["online"]:
             return self("none")
@@ -742,7 +869,7 @@ class Bot:
             self.save()
 
     def set_commands(self, chat, admin):
-        names = ["status", "log", "mute", "help"] + (["invite", "users", "ping", "backup"] if admin else [])
+        names = ["status", "log", "reports", "mute", "help"] + (["invite", "users", "ping", "backup"] if admin else [])
         try:
             self.api("setMyCommands", scope={"type": "chat", "chat_id": int(chat)},
                      commands=[{"command": n, "description": self.lang("c_" + n)} for n in names])
@@ -808,7 +935,7 @@ class Bot:
         user = self.st["users"].get(uid)
         if not user:
             return  # strangers get no answer at all
-        common = {"/status": self.cmd_status, "/log": self.cmd_log, "/mute": self.cmd_mute, "/leave": self.ask_leave}
+        common = {"/status": self.cmd_status, "/log": self.cmd_log, "/reports": self.cmd_reports, "/mute": self.cmd_mute, "/leave": self.ask_leave}
         owner = {"/invite": self.cmd_invite, "/users": self.cmd_users, "/ping": self.cmd_ping, "/backup": self.cmd_backup}
         cmd = button_command(msg.get("text") or "") or cmd
         action = common.get(cmd) or (owner.get(cmd) if user["admin"] else None)
@@ -837,6 +964,9 @@ class Bot:
     def cmd_log(self, uid, _arg, now):
         text, keys = self.log_message(LOG_DAYS[0], now)
         self.say(uid, text, reply_markup=keys)
+
+    def cmd_reports(self, uid, _arg, now):
+        self.say(uid, self.lang.reports(parse_reports(read_file(os.path.join(HUB_DIR, "reports", "index"))), now))
 
     def set_mute(self, uid, hours, now):
         self.st["users"][uid]["mute"] = now + hours * 3600 if hours else 0

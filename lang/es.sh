@@ -470,6 +470,8 @@ M_hub_txt_1='gpx-hub — servidor intermedio para SSH a routers gpx
   gpx-hub poll                 consultar los routers ahora (cron lo hace cada minuto)
   gpx-hub reap                 eliminar sesiones colgadas de routers que volvieron (cron: cada minuto)
   gpx-hub cron                 activar la consulta cada minuto
+  gpx-hub guard on|off          guardia: mantener los candados 1 y 2 en clientes, recoger informes
+  gpx-hub reports [NOMBRE|ARCHIVO] informes de fallos: la lista o uno completo
   gpx-hub update-routers [NOMBRE|all] [-y]   actualizar gpx en los routers
   gpx-hub sync                 claves de todos los dispositivos de la lista -> a cada router
   gpx-hub reboot-routers [NOMBRE|all] [-y]   reiniciar routers
@@ -630,3 +632,34 @@ M_bot_more='Carpeta del bot: %s (docker-compose.yml, .env). Nuevo enlace del pro
 M_bot_edited='usted cambió %s, lo dejo como está. La versión nueva está al lado: %s'
 M_bot_badbak='no es una copia del bot: %s'
 M_bot_restored='personas y registro restaurados, el bot se reinició'
+
+# guard and trouble reports
+M_gd_on='guardia activada: los candados 1 y 2 de los routers cliente se activan solos y se guardan informes de fallos'
+M_gd_off='guardia desactivada (activar: sudo gpx-hub guard on)'
+M_gd_none='Aún no hay informes de fallos.'
+M_gd_open='Abrir un informe completo: gpx-hub reports ARCHIVO'
+M_gd_item='  g) Informes de fallos y guardia de candados'
+M_kd_back='estuvo sin conexión'
+M_kd_noexit='sin internet por el túnel'
+M_kd_nogp='GoodPass no funcionaba'
+M_kd_lock1='el candado 1 estuvo abierto'
+M_kd_lock2='el candado 2 estuvo desactivado'
+M_dg_reboot='el router se reinició o se quedó sin corriente'
+M_dg_line='se perdió la conexión, sin reinicio'
+M_dg_wan_down='el router no tiene internet del proveedor'
+M_dg_wan_loss='el proveedor pierde paquetes'
+M_dg_gp_off='el túnel GoodPass no está activo'
+M_dg_node_silent='el nodo no responde por el túnel'
+M_dg_node_noinet='el nodo responde pero no tiene internet'
+M_dg_tunnel_loss='el túnel pierde paquetes'
+M_dg_lock_timer='candado desactivado por un tiempo'
+M_dg_lock_user='candado desactivado con un comando'
+M_dg_lock_never='la protección nunca se configuró'
+M_dg_lock_lost='las reglas del candado desaparecieron (firmware u otro programa)'
+M_dg_passed='ya había pasado al comprobar'
+M_dg_norep='el router no envió informe'
+M_gr_on='el servidor volvió a activar el candado %s'
+M_gr_timer='el candado %s volverá con su temporizador'
+M_gr_fail='no se pudo activar el candado %s'
+M_gr_none='los candados ya estaban activados'
+M_gr_skip='la guardia no se aplica aquí'

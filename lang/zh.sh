@@ -470,6 +470,8 @@ M_hub_txt_1='gpx-hub —— 用于 SSH 访问 gpx 路由器的中转服务器
   gpx-hub poll                 立即查询路由器（cron 每分钟执行一次）
   gpx-hub reap                 清除重新上线路由器的挂起会话（cron：每分钟）
   gpx-hub cron                 开启每分钟查询
+  gpx-hub guard on|off          守护：保持客户端锁 1 和锁 2 开启，收集故障报告
+  gpx-hub reports [名称|文件]    故障报告：列表或单个全文
   gpx-hub update-routers [名称|all] [-y]   更新路由器上的 gpx
   gpx-hub sync                 把列表中所有设备的密钥写入每台路由器
   gpx-hub reboot-routers [名称|all] [-y]   重启路由器
@@ -630,3 +632,34 @@ M_bot_more='机器人目录：%s（docker-compose.yml、.env）。新的所有�
 M_bot_edited='您修改过 %s，保留不变。新版本在旁边：%s'
 M_bot_badbak='这不是机器人备份：%s'
 M_bot_restored='用户和日志已恢复，机器人已重启'
+
+# guard and trouble reports
+M_gd_on='守护已开启：自动开启客户端路由器的锁 1 和锁 2，并保存故障报告'
+M_gd_off='守护已关闭（开启：sudo gpx-hub guard on）'
+M_gd_none='还没有故障报告。'
+M_gd_open='查看完整报告：gpx-hub reports 文件名'
+M_gd_item='  g) 故障报告和锁守护'
+M_kd_back='曾离线'
+M_kd_noexit='隧道无法上网'
+M_kd_nogp='GoodPass 未工作'
+M_kd_lock1='锁 1 曾打开'
+M_kd_lock2='锁 2 曾关闭'
+M_dg_reboot='路由器重启或断电'
+M_dg_line='连接中断，未重启'
+M_dg_wan_down='路由器没有运营商网络'
+M_dg_wan_loss='运营商丢包'
+M_dg_gp_off='GoodPass 隧道未建立'
+M_dg_node_silent='节点在隧道中无响应'
+M_dg_node_noinet='节点有响应但没有网络'
+M_dg_tunnel_loss='隧道丢包'
+M_dg_lock_timer='锁被临时关闭'
+M_dg_lock_user='锁被命令关闭'
+M_dg_lock_never='从未设置保护'
+M_dg_lock_lost='锁规则消失（固件或其他程序）'
+M_dg_passed='检查时已恢复'
+M_dg_norep='路由器未发送报告'
+M_gr_on='服务器已重新开启锁 %s'
+M_gr_timer='锁 %s 将按定时器恢复'
+M_gr_fail='无法开启锁 %s'
+M_gr_none='锁本来就已开启'
+M_gr_skip='守护不适用于此处'

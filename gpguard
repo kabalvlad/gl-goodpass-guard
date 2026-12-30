@@ -6,7 +6,7 @@ _self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 GPG_ROOT=${GPG_ROOT:-$(cd "$(dirname "$_self")" && pwd)}
 GPG_REPO=${GPG_REPO:-kabalvlad/gl-goodpass-guard}
 
-for _m in common lang protect lock check kstest noupdate role link menu device pc; do
+for _m in common lang protect lock diag check kstest noupdate role link menu device pc; do
 	# shellcheck source=/dev/null
 	. "$GPG_ROOT/lib/$_m.sh"
 done
@@ -148,6 +148,7 @@ main() {
 	connect) [ -n "$1" ] || die "$(t gp_10)"; pc_connect "$1" ;;
 	net-check) pc_check ;;
 	summary) router_summary "$@" ;;
+	diag) cmd_diag "$@" ;; # asked by gpx-hub when something is wrong
 	key) pc_send_key "${1:-all}" ;;
 	update-routers) pc_update_routers "$@" ;;
 	poll) pc_poll && pc_list ;;

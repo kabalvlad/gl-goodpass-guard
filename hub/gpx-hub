@@ -4,7 +4,7 @@
 # Install (one line, as a sudo user):
 #   sudo sh -c "$(curl -fsSL https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub)" gpx-hub install
 
-HUB_VERSION="0.9.4"
+HUB_VERSION="0.9.5"
 HUB_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/hub/gpx-hub"
 HUB_URL_DIR=${HUB_URL%/*}
 HUB_LANG_URL="https://raw.githubusercontent.com/kabalvlad/gl-goodpass-guard/main/lang"
@@ -85,6 +85,7 @@ hub_conf_write() {
 	{
 		printf 'HUB_HOST=%s\nHUB_SSH_PORT=%s\n' "$HUB_HOST" "$HUB_SSH_PORT"
 		[ -n "$HUB_LANG" ] && printf 'HUB_LANG=%s\n' "$HUB_LANG"
+		[ "$HUB_GUARD" = on ] && printf 'HUB_GUARD=on\n'
 	} >"$HUB_CONF"
 	chmod 644 "$HUB_CONF"
 }
@@ -389,6 +390,7 @@ hub_poll() { # [--cron]
 	chmod 644 "$_tmp" "$_tmp.wan"
 	mv "$_tmp" "$HUB_STATE"
 	mv "$_tmp.wan" "$_dir/wan"
+	[ "$HUB_GUARD" != on ] || guard_follow_up "$_lock"
 	rm -rf "$_lock"
 	return 0
 }
@@ -452,6 +454,129 @@ hub_status_raw() {
 	printf '@hubver\t%s\n' "$HUB_VERSION"
 	awk -F"$T" -v OFS="$T" -v now="$_now" 'NF >= 4 {print $1, int((now - $2) / 60), $3, $4}' "$HUB_STATE" 2>/dev/null
 	return 0
+}
+
+# ---- guard: locks always on, and a report for every trouble ----
+# "gpx-hub guard on": after each poll this server switches on locks 1 and 2 that are off on
+# client routers (never on nodes) and keeps a report from the router in $HUB_STATE's directory:
+#   reports/index      time<TAB>name<TAB>kinds<TAB>causes<TAB>guard<TAB>seconds<TAB>file
+#   reports/.off.NAME  since when the router does not answer; reports/.last.NAME  last report
+HUB_REPORT_PAUSE=900  # s between two reports about the same trouble
+HUB_GUARD_PAUSE=300   # s before a lock that could not be switched on is tried again
+HUB_REPORT_DAYS=90
+HUB_INDEX_MAX=2000
+reports_dir() { printf '%s/reports' "$(dirname "$HUB_STATE")"; }
+
+hub_guard() { # on | off | ""
+	load_conf
+	case "$1" in
+	on | off) need_root; HUB_GUARD=$1; hub_conf_write ;;
+	"" | status) ;;
+	*) usage; exit 2 ;;
+	esac
+	if [ "$HUB_GUARD" = on ]; then say "$(t gd_on)"; else say "$(t gd_off)"; fi
+}
+
+guard_kinds() { # SUMMARY -> what is wrong, comma separated
+	_role=$(sum_get role "$1") _k=""
+	if [ "$(sum_get gp "$1")" = down ]; then _k=nogp
+	elif [ "$_role" = secondary ] && [ "$(sum_get exit "$1")" = - ]; then _k=noexit; fi
+	if [ "$_role" = secondary ]; then
+		for _x in 1 2; do
+			[ "$(sum_get "lock$_x" "$1")" = off ] && _k="${_k:+$_k,}lock$_x"
+		done
+	fi
+	printf '%s' "$_k"
+}
+
+guard_follow_up() { # WORK-DIR: after the new status is published
+	_rd=$(reports_dir)
+	mkdir -p "$_rd" || return 0
+	_i=1000
+	while IFS="$T" read -r _n _p _d; do
+		[ -n "$_n" ] || continue
+		_i=$((_i + 1))
+		guard_router "$_n" "$_p" "$_rd" "$1/$_i" </dev/null &
+	done <"$HUB_NODES"
+	wait
+	cat "$1"/*.idx >>"$_rd/index" 2>/dev/null
+	if [ "$(wc -l <"$_rd/index" 2>/dev/null || echo 0)" -gt "$HUB_INDEX_MAX" ]; then
+		tail -n $((HUB_INDEX_MAX / 2)) "$_rd/index" >"$_rd/index.tmp" && mv "$_rd/index.tmp" "$_rd/index"
+	fi
+	[ ! -f "$_rd/index" ] || chmod 644 "$_rd/index"
+	find "$_rd" -name '*.txt' -mtime "+$HUB_REPORT_DAYS" -exec rm -f {} + 2>/dev/null
+	return 0
+}
+
+guard_router() { # NAME PORT REPORTS-DIR FILE
+	_now=$(date +%s)
+	_sum=$(node_status "$1")
+	case "$_sum" in
+	"" | noanswer) [ -f "$3/.off.$1" ] || echo "$_now" >"$3/.off.$1"; return 0 ;;
+	model=*) ;;
+	*) return 0 ;;
+	esac
+	_kinds=$(guard_kinds "$_sum") _secs=0 _opt=""
+	if [ -f "$3/.off.$1" ]; then
+		_since=$(cat "$3/.off.$1")
+		rm -f "$3/.off.$1"
+		_secs=$((_now - ${_since:-_now}))
+		_kinds="back${_kinds:+,$_kinds}" _opt=" --off $_secs"
+	fi
+	[ -n "$_kinds" ] || return 0
+	IFS="$T" read -r _lt _lk _lg 2>/dev/null <"$3/.last.$1" || { _lt=0; _lk=""; _lg=""; }
+	_pause=$HUB_REPORT_PAUSE
+	case "$_kinds" in *lock*)
+		_opt="$_opt --ensure"
+		# a lock is never left off for the sake of fewer reports, unless the last try failed
+		case "$_lg" in *fail* | *timer* | skip) _pause=$HUB_GUARD_PAUSE ;; *) _pause=0 ;; esac
+		;;
+	esac
+	[ "$_kinds" = "$_lk" ] && [ $((_now - ${_lt:-0})) -lt "$_pause" ] && return 0
+	[ -z "$HUB_TIMEOUT" ] || HUB_TIMEOUT="timeout 90"
+	_f="$(date +%Y%m%d-%H%M%S)-$1.txt"
+	(umask 077; node_ssh_cmd "$1" "$2" "gpx diag$_opt" 2>/dev/null | tr -d '\r' | head -c 60000 >"$4.rep")
+	_line=$(head -1 "$4.rep")
+	case "$_line" in cause=*) ;; *) _line="cause=norep guard=-" ;; esac
+	_cs=$(sum_get cause "$_line" | tr -cd 'a-z0-9_,') _gr=$(sum_get guard "$_line" | tr -cd 'a-z0-9:,-')
+	(
+		umask 077
+		{
+			cat "$4.rep"
+			printf '\n== all routers as the server saw them at that time\n'
+			cat "$HUB_STATE"
+		} >"$3/$_f"
+	)
+	printf '%s\t%s\t%s\n' "$_now" "$_kinds" "$_gr" >"$3/.last.$1"
+	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_now" "$1" "$_kinds" "$_cs" "$_gr" "$_secs" "$_f" >"$4.idx"
+	rm -f "$4.rep"
+}
+
+dg_words() { # PREFIX CODES: codes in the language of the user
+	_w=""
+	for _c in $(printf '%s' "$2" | tr ',' ' '); do
+		case "$_c" in *:*) _one=$(t "$1_${_c%%:*}" "${_c#*:}") ;; *) _one=$(t "$1_$_c") ;; esac
+		[ -z "$_one" ] || _w="${_w:+$_w, }$_one"
+	done
+	printf '%s' "$_w"
+}
+
+hub_reports() { # [NAME | FILE]
+	_rd=$(reports_dir)
+	case "$1" in
+	*/* | .*) usage; exit 2 ;;
+	*.txt) cat "$_rd/$1"; return ;;
+	esac
+	hub_guard status
+	_rows=$(awk -F"$T" -v n="$1" 'n == "" || $2 == n' "$_rd/index" 2>/dev/null | tail -n 30)
+	[ -n "$_rows" ] || { say "$(t gd_none)"; return 0; }
+	printf '%s\n' "$_rows" | while IFS="$T" read -r _ts _n _k _c _g _s _f; do
+		say "$(date -d "@$_ts" '+%d.%m %H:%M') $_n: $(dg_words kd "$_k") — $(dg_words dg "$_c")"
+		_gw=$(dg_words gr "$_g")
+		[ -z "$_gw" ] || say "    $_gw"
+		say "    $_f"
+	done
+	say "$(t gd_open)"
 }
 
 # ---- stale tunnel sessions ----
@@ -1037,6 +1162,7 @@ hub_menu() {
 		say "$(t up_item)"
 		say "$(t sy_item)"
 		say "$(t rb_item)"
+		say "$(t gd_item)"
 		say "$(t bot_item)"
 		say "$(t mn_24)"
 		printf "$M_hub_46"
@@ -1055,6 +1181,7 @@ hub_menu() {
 		s | S) (hub_sync) ;;
 		r | R) ask "$(t key_which)" "all"; (hub_reboot_routers "$_a") ;;
 		b | B) hub_bot_status; if [ -s "$HUB_BOT_TOKEN" ]; then say "$(t bot_more "$HUB_BOT_DIR")"; else (hub_bot_setup); fi ;;
+		g | G) (hub_reports) ;;
 		h | H | '?') usage ;;
 		q | Q | 0) break ;;
 		esac
@@ -1092,6 +1219,8 @@ main() {
 	show) hub_show "$1" ;;
 	key) hub_key "$1" ;;
 	poll) hub_poll "$1" ;;
+	guard) hub_guard "$1" ;;
+	reports) hub_reports "$1" ;;
 	reap) hub_reap ;;
 	sync) hub_sync ;;
 	reboot-routers)
