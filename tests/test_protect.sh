@@ -77,10 +77,10 @@ test_status_recognises_existing_setup() {
 	skip_on_busybox ip
 	seed_router
 	gpg -y protect on >/dev/null
-	printf -- '-N KS_FWD\n-A KS_FWD -o mptun0 -j RETURN\n-A KS_FWD -j REJECT\n' >"$MOCK_OUT/iptables_-S_KS_FWD"
-	printf -- '-A FORWARD -i br-+ -j KS_FWD\n-A FORWARD -i wgserver -j KS_FWD\n' >"$MOCK_OUT/iptables_-S_FORWARD"
-	for i in 1 2 3 4; do echo "-A PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 1553"; done >"$MOCK_OUT/iptables_-t_nat_-S_PREROUTING"
-	echo '-A FORWARD -i br-+ -j REJECT' >"$MOCK_OUT/ip6tables_-S_FORWARD"
+	printf -- '-N KS_FWD\n-A KS_FWD -o mptun0 -j RETURN\n-A KS_FWD -j REJECT\n' >"$MOCK_OUT/iptables_-w_10_-S_KS_FWD"
+	printf -- '-A FORWARD -i br-+ -j KS_FWD\n-A FORWARD -i wgserver -j KS_FWD\n' >"$MOCK_OUT/iptables_-w_10_-S_FORWARD"
+	for i in 1 2 3 4; do echo "-A PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 1553"; done >"$MOCK_OUT/iptables_-w_10_-t_nat_-S_PREROUTING"
+	echo '-A FORWARD -i br-+ -j REJECT' >"$MOCK_OUT/ip6tables_-w_10_-S_FORWARD"
 	echo 1 >"$MOCK_OUT/pgrep.rc"
 	out=$(gpg check) || fail "check must pass: $out"
 	assert_not_contains "$out" "FAIL"

@@ -107,14 +107,14 @@ The program creates the key if there is none and asks each router's root passwor
 The key is where plain `ssh` looks for it: `~/.ssh/id_ed25519` of the user running the program (with `sudo gpx-hub` — your user, not root).
 So `ssh NAME` works without gpx too. Password login on the router stays. If the key is lost, connecting offers to put it again or to use the password.
 
-**Router status.** The server (VPS or "this PC") asks the routers every 5 minutes (cron, `/etc/cron.d/gpx-hub`) and shows in the list:
+**Router status.** The server (VPS or "this PC") asks the routers every minute (cron, `/etc/cron.d/gpx-hub`) and shows in the list:
 
 ```
 #   NAME              PORT   LINK       GP  L1  L2  UPD  PING     VERSION EXIT
 1   tbcl              2223   ✓ online   ✓   ✓   ✓   ✓    38 ms
 2   lecmin            2224   ✓ online   ✓   ✓   ✗   ✓    52 ms
 3   dmitri            2225   ✓ online   no key: item 8 or gpx-hub key dmitri
-router status: 3 min ago (the server asks every 5 min)
+router status: 3 min ago (the server asks every minute)
 ```
 
 GP — GoodPass tunnel, L1/L2 — locks, UPD — updates blocked, PING — from the router to the server. EXIT — the IP and country the devices behind the router go online with: a node shows its own public IP, a client shows the IP at the end of its GoodPass tunnel (that is, its node's IP), so you see which node each client goes through. The router asks `1.1.1.1/cdn-cgi/trace` (Cloudflare); routers need gpx 0.7.5 or newer. Ask right away: item 9 on the server, **o** on the computer (`gpx poll`). Item 2 on the computer also shows OWN IP — the router's own public IP at its provider. The computer takes the same status from the server and runs nothing in the background.
@@ -148,7 +148,7 @@ When a node is offline, the bot lists the clients going through it. The ping of 
 
 Setup: create a bot in @BotFather, then run `sudo gpx-hub bot setup` on the server and paste the token. You get a one-time owner link. Everything is done with buttons under the chat: status, journal (who is online now, when each one dropped and came back, for 24 hours, 7 or 30 days), silence, help, and for the owner also invite, people and ping limit. The owner invites others with the Invite button (one person per link, 24 hours). Strangers get no answer. Commands work too: `/status`, `/mute 12`, `/ping 250`.
 
-The bot is a Docker container, `gpx-bot`, without root rights: it only reads the status and never logs in to routers. Docker with compose is needed. Everything is in `/opt/gpx-bot`: you may edit `docker-compose.yml` (updates keep your changes), `.env` has the time zone, language and backup time, `secrets/` the token, `data/` people and the journal. Data is refreshed every 5 minutes, tunnels are checked every minute. If the server itself is down, there are no alerts.
+The bot is a Docker container, `gpx-bot`, without root rights: it only reads the status and never logs in to routers. Docker with compose is needed. Everything is in `/opt/gpx-bot`: you may edit `docker-compose.yml` (updates keep your changes), `.env` has the time zone, language and backup time, `secrets/` the token, `data/` people and the journal. Data is refreshed every minute, tunnels are checked every minute. For an offline router the bot shows whether its last public IP answers ping (unless the provider blocks ping). If the server itself is down, there are no alerts.
 
 Every night at 4:00 the bot sends the owner a backup: a file with people, the journal and settings, without the token. If it fails, the bot says why and tries again in 10 minutes. To restore: `sudo gpx-hub bot restore FILE`.
 

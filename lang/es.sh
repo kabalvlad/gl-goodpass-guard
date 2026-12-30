@@ -467,9 +467,9 @@ M_hub_txt_1='gpx-hub — servidor intermedio para SSH a routers gpx
   gpx-hub import NOMBRE PUERTO añadir a la lista un router configurado a mano
   gpx-hub show NOMBRE          mostrar otra vez la respuesta GPX-OK de un router
   gpx-hub key NOMBRE|all       acceso sin contraseña: poner la clave en router(s)
-  gpx-hub poll                 consultar los routers ahora (cron lo hace cada 5 min)
+  gpx-hub poll                 consultar los routers ahora (cron lo hace cada minuto)
   gpx-hub reap                 eliminar sesiones colgadas de routers que volvieron (cron: cada minuto)
-  gpx-hub cron                 activar la consulta cada 5 min
+  gpx-hub cron                 activar la consulta cada minuto
   gpx-hub update-routers [NOMBRE|all] [-y]   actualizar gpx en los routers
   gpx-hub sync                 claves de todos los dispositivos de la lista -> a cada router
   gpx-hub reboot-routers [NOMBRE|all] [-y]   reiniciar routers
@@ -531,12 +531,12 @@ M_st_nokey_pc='sin clave en el servidor: allí gpx-hub key %s'
 M_st_noanswer='gpx no respondió (¿versión antigua? en el router: gpx update)'
 M_st_node='nodo'
 M_st_ms='%s ms'
-M_st_age='estado de routers: hace %s min (el servidor consulta cada 5 min)'
+M_st_age='estado de routers: hace %s min (el servidor consulta cada minuto)'
 M_st_stale='ATENCIÓN: el estado es antiguo — ¿la consulta se detuvo? Activar: sudo gpx-hub cron'
-M_st_never='estado de routers aún no recogido: opción 9 (o espere 5 min)'
+M_st_never='estado de routers aún no recogido: opción 9 (o espere un minuto)'
 M_st_none_pc='estado de routers: el servidor no lo ofrece (en el servidor: gpx update o reinstalar gpx-hub)'
 M_st_nowrite='no se puede escribir %s'
-M_st_cron_on='consulta de routers cada 5 min: activada (cron, como usuario %s)'
+M_st_cron_on='consulta de routers cada minuto: activada (cron, como usuario %s)'
 M_st_cron_none='no hay cron: añada la consulta usted — */5 * * * * %s poll'
 M_st_item='  9) Actualizar el estado de routers ahora'
 M_st_polling='Consultando los routers...'

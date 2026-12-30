@@ -107,14 +107,14 @@ El programa crea la clave si no existe y pide la contraseña root de cada router
 La clave está donde la busca `ssh`: `~/.ssh/id_ed25519` del usuario que ejecuta el programa (con `sudo gpx-hub` — su usuario, no root).
 Por eso `ssh NOMBRE` funciona también sin gpx. El acceso con contraseña al router se mantiene. Si la clave se pierde, al conectar el programa ofrece ponerla de nuevo o entrar con contraseña.
 
-**Estado de los routers.** El servidor (VPS o «este PC») consulta los routers cada 5 minutos (cron, `/etc/cron.d/gpx-hub`) y lo muestra en la lista:
+**Estado de los routers.** El servidor (VPS o «este PC») consulta los routers cada minuto (cron, `/etc/cron.d/gpx-hub`) y lo muestra en la lista:
 
 ```
 #   NOMBRE            PUERTO CONEXIÓN   GP  C1  C2  ACT  PING     VERSIÓN SALIDA
 1   tbcl              2223   ✓ online   ✓   ✓   ✓   ✓    38 ms
 2   lecmin            2224   ✓ online   ✓   ✓   ✗   ✓    52 ms
 3   dmitri            2225   ✓ online   sin clave: opción 8 o gpx-hub key dmitri
-estado de routers: hace 3 min (el servidor consulta cada 5 min)
+estado de routers: hace 3 min (el servidor consulta cada minuto)
 ```
 
 GP — túnel GoodPass, C1/C2 — candados, ACT — actualizaciones bloqueadas, PING — del router al servidor. SALIDA — la IP y el país con los que salen a internet los dispositivos detrás del router: un nodo muestra su propia IP pública, un cliente la IP al final de su túnel GoodPass (es decir, la de su nodo), así se ve por qué nodo va cada cliente. El router consulta `1.1.1.1/cdn-cgi/trace` (Cloudflare); hace falta gpx 0.7.5 o más reciente en los routers. Consultar al momento: opción 9 en el servidor, **o** en el ordenador (`gpx poll`). La opción 2 del ordenador muestra además IP PROPIA — la IP pública del router en su proveedor. El ordenador toma el mismo estado del servidor y no ejecuta nada en segundo plano.
@@ -148,7 +148,7 @@ Si un nodo está sin conexión, el bot enumera los clientes que salen por él. E
 
 Configuración: cree un bot en @BotFather, ejecute `sudo gpx-hub bot setup` en el servidor y pegue el token. Recibirá un enlace de propietario de un solo uso. Todo se maneja con botones bajo el chat: estado, registro (quién está en línea ahora, cuándo se cayó cada uno y cuándo volvió, en 24 horas, 7 o 30 días), silencio, ayuda y, para el propietario, invitar, personas y límite de ping. El propietario invita a los demás con el botón «Invitar» (una persona por enlace, 24 horas). A los desconocidos el bot no les responde. Los comandos también funcionan: `/status`, `/mute 12`, `/ping 250`.
 
-El bot es un contenedor Docker, `gpx-bot`, sin permisos de root: solo lee el estado y nunca entra en los routers. Requiere Docker con compose. Todo está en `/opt/gpx-bot`: puede editar `docker-compose.yml` (las actualizaciones conservan sus cambios), `.env` tiene la zona horaria, el idioma y la hora de la copia, `secrets/` el token, `data/` las personas y el registro. Los datos se actualizan cada 5 minutos y los túneles se comprueban cada minuto. Si el propio servidor no funciona, no hay avisos.
+El bot es un contenedor Docker, `gpx-bot`, sin permisos de root: solo lee el estado y nunca entra en los routers. Requiere Docker con compose. Todo está en `/opt/gpx-bot`: puede editar `docker-compose.yml` (las actualizaciones conservan sus cambios), `.env` tiene la zona horaria, el idioma y la hora de la copia, `secrets/` el token, `data/` las personas y el registro. Los datos se actualizan cada minuto y los túneles se comprueban cada minuto. Para un router sin conexión, el bot muestra si su última IP pública responde al ping (salvo que el proveedor lo bloquee). Si el propio servidor no funciona, no hay avisos.
 
 Cada noche a las 4:00 el bot envía al propietario una copia de seguridad: un archivo con las personas, el registro y los ajustes, sin el token. Si falla, dice por qué y lo intenta de nuevo en 10 minutos. Para restaurar: `sudo gpx-hub bot restore ARCHIVO`.
 

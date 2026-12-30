@@ -467,9 +467,9 @@ M_hub_txt_1='gpx-hub —— 用于 SSH 访问 gpx 路由器的中转服务器
   gpx-hub import 名称 端口     把手动配置的路由器加入列表
   gpx-hub show 名称            再次显示该路由器的 GPX-OK 回复
   gpx-hub key 名称|all         免密码登录：把密钥写入路由器
-  gpx-hub poll                 立即查询路由器（cron 每 5 分钟执行一次）
+  gpx-hub poll                 立即查询路由器（cron 每分钟执行一次）
   gpx-hub reap                 清除重新上线路由器的挂起会话（cron：每分钟）
-  gpx-hub cron                 开启每 5 分钟查询
+  gpx-hub cron                 开启每分钟查询
   gpx-hub update-routers [名称|all] [-y]   更新路由器上的 gpx
   gpx-hub sync                 把列表中所有设备的密钥写入每台路由器
   gpx-hub reboot-routers [名称|all] [-y]   重启路由器
@@ -531,12 +531,12 @@ M_st_nokey_pc='服务器上无密钥：在服务器运行 gpx-hub key %s'
 M_st_noanswer='gpx 无应答（旧版本？在路由器上：gpx update）'
 M_st_node='节点'
 M_st_ms='%s 毫秒'
-M_st_age='路由器状态：%s 分钟前（服务器每 5 分钟查询一次）'
+M_st_age='路由器状态：%s 分钟前（服务器每分钟查询一次）'
 M_st_stale='警告：状态已过时 — 查询停止了？开启：sudo gpx-hub cron'
-M_st_never='尚未收集路由器状态：第 9 项（或等待 5 分钟）'
+M_st_never='尚未收集路由器状态：第 9 项（或等待 1 分钟）'
 M_st_none_pc='路由器状态：服务器未提供（在服务器上：gpx update 或重新安装 gpx-hub）'
 M_st_nowrite='无法写入 %s'
-M_st_cron_on='每 5 分钟查询路由器：已开启（cron，用户 %s）'
+M_st_cron_on='每分钟查询路由器：已开启（cron，用户 %s）'
 M_st_cron_none='未找到 cron：请自行添加 — */5 * * * * %s poll'
 M_st_item='  9) 立即刷新路由器状态'
 M_st_polling='正在查询路由器...'

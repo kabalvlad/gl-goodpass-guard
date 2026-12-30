@@ -23,7 +23,8 @@ lock1_state() { # on | off
 	if [ "$_n" -gt 0 ] || base_present; then echo on; else echo off; fi
 }
 
-lock2_state() { if iptables -S KS_FWD 2>/dev/null | grep -q REJECT; then echo on; else echo off; fi; }
+# -w: without it a busy firewall ("another app is holding the xtables lock") looks like "off"
+lock2_state() { if iptables -w 10 -S KS_FWD 2>/dev/null | grep -q REJECT; then echo on; else echo off; fi; }
 
 lock_state() { if [ "$1" = 1 ]; then lock1_state; else lock2_state; fi; }
 

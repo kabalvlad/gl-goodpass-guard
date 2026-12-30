@@ -2,7 +2,7 @@
 """gpx-bot: Telegram alerts for gpx-hub (python3 standard library only).
 
 Runs on the meeting server in a Docker container without root (see "gpx-hub bot setup").
-Reads two files gpx-hub writes (live tunnels every minute, router status every 5 minutes)
+Reads two files gpx-hub writes (live tunnels every minute, router status every minute)
 and never logs in to a router. Only invited people get answers: strangers are ignored without a word.
 One file on purpose (a third of it is the texts in four languages): installing it is a copy.
 """
@@ -46,9 +46,9 @@ LOG_DAYS = (1, 7, 30)
 LOG_KEEP = 90 * 86400 # s the journal is kept
 LOG_LINES = 40        # Telegram allows 100 formatted pieces in one message
 ICONS = {"leak": "🚨", "offline": "🔴", "moved": "🔀"}
-# How many router polls (one every 5 min) must agree before the alert goes out.
-POLLS_NEEDED = {"leak": 1, "lock1": 1, "lock2": 1}
-POLLS_DEFAULT = 2
+# How many router polls (one a minute) must agree before the alert goes out.
+POLLS_NEEDED = {"leak": 1, "lock1": 1, "lock2": 2}
+POLLS_DEFAULT = 5
 
 TEXTS = {
     "ru": {
@@ -65,6 +65,8 @@ TEXTS = {
         "stale": "Сервер давно не опрашивал роутеры: данные устарели",
         "fixed": "исправлено ({t})", "moved": "{w} <b>{r}</b>: теперь выходит через ноду {b} (было {a})",
         "status": "Состояние роутеров", "age": "опрос {n} мин назад", "off": "не в сети",
+        "wan_ok": "внешний IP {a} отвечает на пинг", "wan_no": "внешний IP {a} не отвечает на пинг",
+        "wan_shut": "внешний IP {a}: пинг закрыт, проверить нельзя",
         "nodata": "нет свежих данных", "exitw": "Выход", "pingw": "Пинг до роутера", "none": "Роутеров пока нет.",
         "hello": "Готово, доступ открыт. Сюда будут приходить оповещения о роутерах и нодах.",
         "help": "📊 Состояние — все роутеры и ноды сейчас\n📜 Журнал — кто, когда и на сколько отваливался\n🔕 Тишина — на время выключить оповещения",
@@ -110,6 +112,8 @@ TEXTS = {
         "stale": "The server has not polled the routers for a while: data is out of date",
         "fixed": "fixed ({t})", "moved": "{w} <b>{r}</b>: now goes out through node {b} (was {a})",
         "status": "Router status", "age": "polled {n} min ago", "off": "offline",
+        "wan_ok": "public IP {a} answers ping", "wan_no": "public IP {a} does not answer ping",
+        "wan_shut": "public IP {a}: ping is blocked, cannot check",
         "nodata": "no fresh data", "exitw": "Exit", "pingw": "Ping to the router", "none": "No routers yet.",
         "hello": "Done, you have access. Router and node alerts will arrive here.",
         "help": "📊 Status — all routers and nodes now\n📜 Journal — what went down, when and for how long\n🔕 Silence — switch alerts off for a while",
@@ -155,6 +159,8 @@ TEXTS = {
         "stale": "服务器很久没有查询路由器：数据已过期",
         "fixed": "已恢复（{t}）", "moved": "{w} <b>{r}</b>：现在经节点 {b} 上网（之前 {a}）",
         "status": "路由器状态", "age": "{n} 分钟前查询", "off": "离线",
+        "wan_ok": "公网 IP {a} 可以 ping 通", "wan_no": "公网 IP {a} ping 不通",
+        "wan_shut": "公网 IP {a}：ping 被屏蔽，无法检查",
         "nodata": "没有最新数据", "exitw": "出口", "pingw": "到路由器的延迟", "none": "还没有路由器。",
         "hello": "完成，您已获得访问权限。路由器和节点的提醒会发送到这里。",
         "help": "📊 状态 — 所有路由器和节点的当前状态\n📜 日志 — 什么设备何时离线、持续多久\n🔕 静音 — 暂时关闭提醒",
@@ -200,6 +206,8 @@ TEXTS = {
         "stale": "El servidor lleva tiempo sin consultar los routers: datos antiguos",
         "fixed": "resuelto ({t})", "moved": "{w} <b>{r}</b>: ahora sale por el nodo {b} (antes {a})",
         "status": "Estado de los routers", "age": "consultado hace {n} min", "off": "sin conexión",
+        "wan_ok": "la IP pública {a} responde al ping", "wan_no": "la IP pública {a} no responde al ping",
+        "wan_shut": "IP pública {a}: ping bloqueado, no se puede comprobar",
         "nodata": "sin datos recientes", "exitw": "Salida", "pingw": "Ping al router", "none": "Aún no hay routers.",
         "hello": "Listo, ya tiene acceso. Aquí llegarán los avisos de routers y nodos.",
         "help": "📊 Estado — todos los routers y nodos ahora\n📜 Registro — qué falló, cuándo y por cuánto tiempo\n🔕 Silencio — desactivar los avisos un tiempo",
@@ -265,6 +273,19 @@ def parse_list(text):
     return {r[0]: r[2] == "online" for r in rows if len(r) >= 3 and not re.fullmatch(r"port-\d+", r[0])}
 
 
+def parse_wan(text, now):
+    """wan file -> {name: (ip, "wan_ok" | "wan_no" | "wan_shut")}; old checks are skipped"""
+    out = {}
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 4 or not (parts[2].isdigit() and parts[3].isdigit()):
+            continue
+        pong, checked = int(parts[2]), int(parts[3])
+        if now - checked <= ONLINE_FRESH:
+            out[parts[0]] = (parts[1], "wan_shut" if not pong else "wan_ok" if pong == checked else "wan_no")
+    return out
+
+
 def snapshot():
     """Current state, or None when gpx-hub does not refresh it (then nothing is concluded)."""
     path = os.path.join(HUB_DIR, "online")
@@ -274,7 +295,8 @@ def snapshot():
         age = ONLINE_FRESH + 1
     if age > ONLINE_FRESH:
         return None
-    return {"online": parse_list(read_file(path)), "status": parse_status(read_file(os.path.join(HUB_DIR, "status")))}
+    return {"online": parse_list(read_file(path)), "status": parse_status(read_file(os.path.join(HUB_DIR, "status"))),
+            "wan": parse_wan(read_file(os.path.join(HUB_DIR, "wan")), time.time())}
 
 
 def ip_of(value):
@@ -549,16 +571,18 @@ class Lang:
         by_ip = {ip: n for n, ip in nodes.items()}
         lines = ["<b>%s</b>" % self("status")]
         for name, online in snap["online"].items():
-            lines.append(self.status_line(name, online, snap["status"].get(name), by_ip, nodes, now))
+            lines.append(self.status_line(name, online, snap["status"].get(name), by_ip, nodes, now,
+                                          snap.get("wan", {}).get(name)))
         newest = max((s["ts"] for s in snap["status"].values()), default=0)
         if newest:
             lines.append("\n<i>%s</i>" % self("age", n=max(0, now - newest) // 60))
         return "\n".join(lines)
 
-    def status_line(self, name, online, st, by_ip, nodes, now):
+    def status_line(self, name, online, st, by_ip, nodes, now, wan=None):
         head = "<b>%s</b>%s" % (html.escape(name), " (%s)" % self("node") if name in nodes else "")
         if not online:
-            return "\n🔴 %s — %s" % (head, self("off"))
+            reach = "\n" + self(wan[1], a=html.escape(wan[0])) if wan else ""
+            return "\n🔴 %s — %s%s" % (head, self("off"), reach)
         if not st or "model" not in st or now - st["ts"] > STATUS_FRESH:
             return "\n🟡 %s — %s" % (head, self("nodata"))
         mark = {"on": "✅", "up": "✅", "off": "❌", "down": "❌"}

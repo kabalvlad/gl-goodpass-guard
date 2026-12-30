@@ -45,6 +45,13 @@ class Alerts(unittest.TestCase):
         self.quiet = [e[1:] for e in events if e[0] == "quiet"]
         return [e[:3] for e in events if e[0] != "quiet"]
 
+    def look_until_alert(self, first=(), **kw):
+        """A lasting problem: 4 polls a minute apart say nothing new, the 5th gives the result"""
+        self.assertEqual(self.look(60, **kw), list(first))
+        for _ in range(bot.POLLS_DEFAULT - 2):
+            self.assertEqual(self.look(60, **kw), [])
+        return self.look(60, **kw)
+
     def test_all_fine_is_silent(self):
         for _ in range(5):
             self.assertEqual(self.look(300), [])
@@ -55,6 +62,23 @@ class Alerts(unittest.TestCase):
         self.assertEqual(self.look(60, client_on=False), [("bad", "c1", "offline")])
         self.assertEqual(self.look(60, client_on=False), [])
         self.assertEqual(self.look(60), [("fixed", "c1", "offline")])
+
+    def test_lock2_needs_two_polls(self):
+        off = CLIENT.replace("lock2=on", "lock2=off")
+        self.assertEqual(self.look(60, client=off), [])
+        self.assertEqual(self.look(60), [])
+        self.look(60, client=off)
+        self.assertEqual(self.look(60, client=off), [("bad", "c1", "lock2")])
+
+    def test_public_ip_of_offline_router(self):
+        text = "a\t1.1.1.1\t1000\t1000\nb\t2.2.2.2\t500\t1000\nc\t3.3.3.3\t0\t1000\nd\t4.4.4.4\t1\t10\nbroken"
+        wan = bot.parse_wan(text, 1010)
+        self.assertEqual(wan, {"a": ("1.1.1.1", "wan_ok"), "b": ("2.2.2.2", "wan_no"), "c": ("3.3.3.3", "wan_shut")})
+        for code in ("ru", "en", "zh", "es"):
+            s = {**snap(self.now, client_on=False), "wan": {"c1": wan["b"], "n1": wan["a"]}}
+            out = bot.Lang(code).status(s, {}, self.now)
+            self.assertIn("2.2.2.2", out)
+            self.assertNotIn("1.1.1.1", out)  # online: nothing to explain
 
     def test_short_reboot_is_silent(self):
         self.look(60, client_on=False)
@@ -81,43 +105,44 @@ class Alerts(unittest.TestCase):
 
     def test_no_internet_through_the_node_names_it(self):
         dead = CLIENT.replace("exit=5.5.5.5/GE", "exit=-")
-        self.look(300, client=dead)
-        self.now += 300
+        for _ in range(bot.POLLS_DEFAULT - 1):
+            self.look(60, client=dead)
+        self.now += 60
         _, events = bot.evaluate(self.mon, snap(self.now, client=dead), 200, self.now)
         self.assertIn("(нода n1)", bot.Lang("ru").event(events[0], self.mon["nodes"]))
 
     def test_updates_switched_on(self):
-        self.look(300, client=CLIENT + " noupdate=off")
-        self.assertEqual(self.look(300, client=CLIENT + " noupdate=off"), [("bad", "c1", "updates")])
+        self.assertEqual(self.look_until_alert(client=CLIENT + " noupdate=off"), [("bad", "c1", "updates")])
         self.assertEqual(self.look(300, client=CLIENT + " noupdate=on"), [("fixed", "c1", "updates")])
 
     def test_ping_limit_counts_the_whole_path(self):
         self.assertEqual(self.look(300, client=CLIENT + " tping=150"), [])
-        self.look(300, client=CLIENT + " tping=161")
-        self.assertEqual(self.look(300, client=CLIENT + " tping=161"), [("bad", "c1", "ping")])
+        self.assertEqual(self.look_until_alert(client=CLIENT + " tping=161"), [("bad", "c1", "ping")])
 
     def test_leak_at_once(self):
         self.assertEqual(self.look(300, client=CLIENT.replace("exit=5.5.5.5/GE", "exit=9.9.9.9/BY")), [("bad", "c1", "leak")])
 
-    def test_foreign_exit_needs_two_polls(self):
+    def test_foreign_exit_needs_five_polls(self):
         bad = CLIENT.replace("exit=5.5.5.5/GE", "exit=7.7.7.7/DE")
-        self.assertEqual(self.look(300, client=bad), [])
-        self.assertEqual(self.look(60, client=bad, ts=self.now), [], "same poll must not count twice")
-        self.assertEqual(self.look(240, client=bad), [("bad", "c1", "exit")])
+        self.assertEqual(self.look(60, client=bad), [])
+        for _ in range(9):
+            self.assertEqual(self.look(1, client=bad, ts=self.now), [], "same poll must not count twice")
+            self.now -= 1
+        for _ in range(3):
+            self.assertEqual(self.look(60, client=bad), [])
+        self.assertEqual(self.look(60, client=bad), [("bad", "c1", "exit")])
         self.assertEqual(self.look(300), [("fixed", "c1", "exit")])
 
     def test_exit_of_an_offline_node_is_still_known(self):
-        self.look(300, node=None, node_on=False)
-        self.assertNotIn(("bad", "c1", "exit"), self.look(300, node=None, node_on=False))
+        for _ in range(bot.POLLS_DEFAULT + 1):
+            self.assertNotIn(("bad", "c1", "exit"), self.look(60, node=None, node_on=False))
 
-    def test_locks_at_once_goodpass_and_ping_after_two(self):
+    def test_locks_at_once_goodpass_and_ping_later(self):
         self.assertEqual(self.look(300, client=CLIENT.replace("lock1=on", "lock1=off")), [("bad", "c1", "lock1")])
         slow = CLIENT.replace("ping=40", "ping=450")
-        self.assertEqual(self.look(300, client=slow), [("fixed", "c1", "lock1")])
-        self.assertEqual(self.look(300, client=slow), [("bad", "c1", "ping")])
+        self.assertEqual(self.look_until_alert([("fixed", "c1", "lock1")], client=slow), [("bad", "c1", "ping")])
         down = CLIENT.replace("gp=up", "gp=down").replace("exit=5.5.5.5/GE", "exit=-")
-        self.look(300, client=down)
-        self.assertEqual(self.look(300, client=down), [("bad", "c1", "nogp")])
+        self.assertEqual(self.look_until_alert([("fixed", "c1", "ping")], client=down)[0], ("bad", "c1", "nogp"))
 
     def test_node_open_locks_are_normal(self):
         self.assertEqual(bot.router_problems(bot.parse_status("n1\t1\t1\t" + NODE)["n1"], {"n1": "5.5.5.5"}, 200), {})
@@ -353,6 +378,8 @@ class People(unittest.TestCase):
         self.b.check(self.now)
         self.now += 300
         bot.snapshot = lambda: snap(self.now, client=CLIENT.replace("lock2=on", "lock2=off"))
+        self.b.check(self.now)
+        self.now += 60
         self.b.check(self.now)
         self.api.sent, self.api.fail = [], "URLError"
         self.b.flush()

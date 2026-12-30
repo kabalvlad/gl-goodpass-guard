@@ -25,12 +25,12 @@ check_lock1() {
 }
 
 check_lock2() {
-	if iptables -S KS_FWD 2>/dev/null | grep -q REJECT; then
+	if iptables -w 10 -S KS_FWD 2>/dev/null | grep -q REJECT; then
 		ok "$(t ck_7)"
 	else
 		bad "$(t ck_8)"
 	fi
-	if [ "$(iptables -S FORWARD 2>/dev/null | grep -c KS_FWD)" -ge 2 ]; then
+	if [ "$(iptables -w 10 -S FORWARD 2>/dev/null | grep -c KS_FWD)" -ge 2 ]; then
 		ok "$(t ck_9)"
 	else
 		bad "$(t ck_10)"
@@ -38,12 +38,12 @@ check_lock2() {
 }
 
 check_dns_ipv6_upnp() {
-	if [ "$(iptables -t nat -S PREROUTING 2>/dev/null | grep -c 'to-ports 1553')" -ge 4 ]; then
+	if [ "$(iptables -w 10 -t nat -S PREROUTING 2>/dev/null | grep -c 'to-ports 1553')" -ge 4 ]; then
 		ok "$(t ck_11)"
 	else
 		bad "$(t ck_12)"
 	fi
-	if ip6tables -S FORWARD 2>/dev/null | grep -q 'br-+.*REJECT'; then
+	if ip6tables -w 10 -S FORWARD 2>/dev/null | grep -q 'br-+.*REJECT'; then
 		ok "$(t ck_13)"
 	else
 		bad "$(t ck_14)"

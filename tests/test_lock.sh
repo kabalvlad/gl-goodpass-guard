@@ -3,7 +3,7 @@
 # seed_router comes from test_protect.sh
 
 ks_loaded() { # lock 2 really loaded (what lock2_state reads)
-	printf -- '-N KS_FWD\n-A KS_FWD -o mptun0 -j RETURN\n-A KS_FWD -j REJECT\n' >"$MOCK_OUT/iptables_-S_KS_FWD"
+	printf -- '-N KS_FWD\n-A KS_FWD -o mptun0 -j RETURN\n-A KS_FWD -j REJECT\n' >"$MOCK_OUT/iptables_-w_10_-S_KS_FWD"
 }
 
 test_lock2_off_keeps_lock1_and_base() {
@@ -106,7 +106,7 @@ test_lock2_off_refreshes_old_rules_file() {
 
 test_rules_file_removes_chain_when_lock2_off() {
 	grep -q 'gpguard.protect.lock2' "$REPO/files/firewall.killswitch" || fail "no switch in the rules file"
-	grep -q 'iptables -X KS_FWD' "$REPO/files/firewall.killswitch" || fail "chain not removed when off"
+	grep -q 'iptables -w 10 -X KS_FWD' "$REPO/files/firewall.killswitch" || fail "chain not removed when off"
 }
 
 test_summary_has_tunnel_locks_and_ping() {
@@ -337,6 +337,19 @@ test_update_removes_what_lock3_left() {
 	grep -q "gpguard-direct stop" "$MOCK_LOG" || fail "watcher not stopped"
 	grep -q "iptables -w -X KS_DIR" "$MOCK_LOG" || fail "chain not removed"
 	grep -q "KS_FWD" "$MOCK_LOG" && fail "lock 2 chain touched"
+	return 0
+}
+
+test_update_adds_lock_waiting_to_the_rules_file() {
+	seed_router
+	gpg -y protect lock2 on >/dev/null
+	grep -E '^ *ip6?tables|\|\| ip6?tables' "$KS_FILE" | grep -vE '^#' | grep -E 'ip6?tables -[^w]' && fail "a rule does not wait"
+	sed 's/ -w 10//; /^# -w: /d' "$REPO/files/firewall.killswitch" >"$KS_FILE" # as 0.9.3 wrote it
+	: >"$MOCK_LOG"
+	gpg protect refresh >/dev/null || fail "refresh failed"
+	cmp -s "$REPO/files/firewall.killswitch" "$KS_FILE" || fail "old file not replaced"
+	[ -x "$KS_FILE" ] || fail "not executable"
+	grep -q "firewall reload" "$MOCK_LOG" && fail "firewall reloaded by an update"
 	return 0
 }
 

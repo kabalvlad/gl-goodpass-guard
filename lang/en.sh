@@ -467,9 +467,9 @@ M_hub_txt_1='gpx-hub — meeting server for SSH to gpx routers
   gpx-hub import NAME PORT     add a router set up by hand to the list
   gpx-hub show NAME            show the GPX-OK answer for a router again
   gpx-hub key NAME|all         login without a password: put the key on router(s)
-  gpx-hub poll                 ask the routers now (cron does it every 5 min)
+  gpx-hub poll                 ask the routers now (cron does it every minute)
   gpx-hub reap                 remove stale sessions of routers that came back (cron: every minute)
-  gpx-hub cron                 turn on polling every 5 min
+  gpx-hub cron                 turn on polling every minute
   gpx-hub update-routers [NAME|all] [-y]   update gpx on the routers
   gpx-hub sync                 keys of all listed devices -> every router
   gpx-hub reboot-routers [NAME|all] [-y]   reboot routers
@@ -531,12 +531,12 @@ M_st_nokey_pc='no key on the server: there run gpx-hub key %s'
 M_st_noanswer='gpx did not answer (old version? on the router: gpx update)'
 M_st_node='node'
 M_st_ms='%s ms'
-M_st_age='router status: %s min ago (the server asks every 5 min)'
+M_st_age='router status: %s min ago (the server asks every minute)'
 M_st_stale='WARNING: the status is old — polling stopped? Turn on: sudo gpx-hub cron'
-M_st_never='router status not collected yet: item 9 (or wait 5 min)'
+M_st_never='router status not collected yet: item 9 (or wait a minute)'
 M_st_none_pc='router status: the server does not provide it (on the server: gpx update or reinstall gpx-hub)'
 M_st_nowrite='cannot write %s'
-M_st_cron_on='router polling every 5 min: on (cron, as user %s)'
+M_st_cron_on='router polling every minute: on (cron, as user %s)'
 M_st_cron_none='cron not found: add the polling yourself — */5 * * * * %s poll'
 M_st_item='  9) Refresh router status now'
 M_st_polling='Asking the routers...'

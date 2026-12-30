@@ -101,7 +101,7 @@ dispatch_sub() { # $1 = module, $2 = action, rest = args
 	protect:status) protect_status ;;
 	protect:lock1) lock_set 1 "$1" "$2" ;;
 	protect:lock2) lock_set 2 "$1" "$2" ;;
-	protect:refresh) need_root; lock3_cleanup ;; # called by gpx update
+	protect:refresh) need_root; lock3_cleanup; ks_refresh ;; # called by gpx update
 	protect:timer) lock_timer_run ;;
 	protect:enforce) need_root; lock1_enforce ;;
 	test:up) kst_up ;;

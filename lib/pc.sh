@@ -492,7 +492,7 @@ pc_update_routers() { # [NAME|all] [-y] in any order
 	rm -f "$_tmp"
 	say ""
 	say "$(t up_done "$_ok" "$_cnt")"
-	# the hub refreshes its status table now instead of in up to 5 minutes
+	# the hub refreshes its status table now instead of in up to a minute
 	for _h in $(pc_hubs); do pc_hub "$_h" nosudo poll </dev/null >/dev/null 2>&1; done
 	return 0
 }

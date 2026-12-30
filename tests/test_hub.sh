@@ -240,8 +240,70 @@ test_hub_install_sets_up_polling_and_keeps_routers() {
 	before=$(cat "$HUB_KEYS" "$HUB_DIR/nodes")
 	mkdir -p "$(dirname "$HUB_CRON")"
 	hub install >/dev/null
-	grep -q '^\*/5 \* \* \* \* .* poll' "$HUB_CRON" || fail "no cron line: $(cat "$HUB_CRON")"
+	grep -q '^\* \* \* \* \* .* poll --cron' "$HUB_CRON" || fail "no cron line: $(cat "$HUB_CRON")"
 	assert_eq "$(cat "$HUB_KEYS" "$HUB_DIR/nodes")" "$before" "update must not touch routers"
+}
+
+poll_seed() { # one online router "tbilisi"; its answer is $1
+	hub_seed
+	hub add "GPX-JOIN v1 tbilisi ssh-ed25519 $KB" >/dev/null
+	hub_online
+	mkdir -p "$(dirname "$HUB_STATE")"
+	SUMMARY="$MOCK_OUT/$(mock_key ssh -o HostKeyAlias=gpx-tbilisi -o StrictHostKeyChecking=accept-new -p 2223 -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 root@127.0.0.1 gpx summary --ping hub.example.org)"
+	echo "$1" >"$SUMMARY"
+}
+WAN_FILE() { cat "$(dirname "$HUB_STATE")/wan"; }
+
+test_hub_cron_upgrade_keeps_its_user() {
+	hub_seed
+	mkdir -p "$(dirname "$HUB_CRON")"
+	echo '*/5 * * * * anna /usr/local/bin/gpx-hub poll >/dev/null 2>&1' >"$HUB_CRON"
+	(unset SUDO_USER; hub cron >/dev/null)
+	grep -q '^\* \* \* \* \* anna .* poll --cron' "$HUB_CRON" || fail "user lost: $(cat "$HUB_CRON")"
+	(unset SUDO_USER; hub cron >/dev/null)
+	grep -q '^\* \* \* \* \* anna .* poll --cron' "$HUB_CRON" || fail "user lost on the 2nd run: $(cat "$HUB_CRON")"
+}
+
+test_hub_cron_poll_lets_a_silent_router_rest() {
+	poll_seed 'model=x role=primary wan=1.2.3.4/BY'
+	printf 'tbilisi\t%s\t9000\tnoanswer\n' "$(($(date +%s) - 100))" >"$HUB_STATE"
+	before=$(cat "$HUB_STATE")
+	hub poll --cron
+	grep -q "gpx summary" "$MOCK_LOG" && fail "a dead session was kept alive"
+	assert_eq "$(cat "$HUB_STATE")" "$before"
+	hub poll # by hand: always ask
+	grep -q "model=x" "$HUB_STATE" || fail "manual poll did not ask"
+	printf 'tbilisi\t%s\t9000\tnoanswer\n' "$(($(date +%s) - 300))" >"$HUB_STATE"
+	hub poll --cron
+	grep -q "model=x" "$HUB_STATE" || fail "not asked again after the rest"
+	[ ! -e "$HUB_STATE.lock" ] || fail "lock left"
+}
+
+test_hub_poll_pings_public_ip_of_offline_router() {
+	skip_on_busybox ping
+	poll_seed 'model=x role=primary wan=1.2.3.4/BY'
+	hub poll
+	echo "$(WAN_FILE)" | awk -F'\t' '$1 == "tbilisi" && $2 == "1.2.3.4" && $3 == $4 {f = 1} END {exit !f}' || fail "no answer noted: $(WAN_FILE)"
+	rm -f "$MOCK_OUT/$(mock_key ss -Hltn 'sport = :2223')"
+	printf 'tbilisi\t1.2.3.4\t1000\t1000\n' >"$(dirname "$HUB_STATE")/wan"
+	echo 1 >"$MOCK_OUT/ping.rc"
+	hub poll --cron
+	echo "$(WAN_FILE)" | awk -F'\t' '$2 == "1.2.3.4" && $3 == 1000 && $4 > 1000 {f = 1} END {exit !f}' || fail "last answer lost: $(WAN_FILE)"
+	[ ! -s "$HUB_STATE" ] || fail "offline router has a status"
+	: >"$MOCK_LOG"
+	printf 'tbilisi\t-f;x\t1\t1\n' >"$(dirname "$HUB_STATE")/wan"
+	hub poll --cron
+	grep -q "^ping" "$MOCK_LOG" && fail "bad address pinged"
+	return 0
+}
+
+test_hub_poll_keeps_details_of_trouble() {
+	poll_seed 'model=x role=secondary gp=up exit=- wan=1.2.3.4/BY tping=-'
+	hub poll
+	grep -q "exit=-" "$(dirname "$HUB_STATE")/trouble" || fail "not kept"
+	echo 'model=x role=secondary gp=up exit=5.5.5.5/GE wan=1.2.3.4/BY tping=9' >"$SUMMARY"
+	hub poll
+	assert_eq "$(wc -l <"$(dirname "$HUB_STATE")/trouble" | tr -d ' ')" 1
 }
 
 test_hub_poll_keeps_one_run_at_a_time() {
