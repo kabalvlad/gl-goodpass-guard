@@ -344,7 +344,8 @@ test_update_adds_lock_waiting_to_the_rules_file() {
 	seed_router
 	gpg -y protect lock2 on >/dev/null
 	grep -E '^ *ip6?tables|\|\| ip6?tables' "$KS_FILE" | grep -vE '^#' | grep -E 'ip6?tables -[^w]' && fail "a rule does not wait"
-	sed 's/ -w 10//; /^# -w: /d' "$REPO/files/firewall.killswitch" >"$KS_FILE" # as 0.9.3 wrote it
+	sed 's/ -w 10//g; /^# -w: /d' "$REPO/files/firewall.killswitch" >"$KS_FILE" # as 0.9.3 wrote it
+	assert_eq "$(md5sum <"$KS_FILE" | cut -d" " -f1)" fccd2f0caa1f86ee9dc80adbba7a9b93 "not the real 0.9.3 file"
 	: >"$MOCK_LOG"
 	gpg protect refresh >/dev/null || fail "refresh failed"
 	cmp -s "$REPO/files/firewall.killswitch" "$KS_FILE" || fail "old file not replaced"

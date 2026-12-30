@@ -79,7 +79,7 @@ ks_install() {
 ks_refresh() {
 	base_present || return 0
 	cmp -s "$KS_SRC" "$KS_FILE" && return 0
-	[ "$(sed 's/ -w 10//; /^# -w: /d' "$KS_SRC")" = "$(cat "$KS_FILE")" ] || return 0
+	[ "$(sed 's/ -w 10//g; /^# -w: /d' "$KS_SRC")" = "$(cat "$KS_FILE")" ] || return 0
 	backup_file "$KS_FILE"
 	run cp "$KS_SRC" "$KS_FILE.new" && run chmod +x "$KS_FILE.new" && run mv "$KS_FILE.new" "$KS_FILE"
 }
